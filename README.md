@@ -42,7 +42,7 @@ The frontend and API are same-origin. The session cookie is HttpOnly and SameSit
 | Administrator | Student records, directory writes, venue scheduling, role grants, publishing, booking/application review, audit, and analytics reports. Accounts already linked to an administrator retain their role. |
 | Blocked | Legacy token/session APIs, browser-based administrator setup, and unlisted static paths. |
 
-For production configure `SPRING_PROFILES_ACTIVE=prod`, `DATABASE_URL`, `DB_USER`, `DB_PASSWORD`, and `CV_STORAGE_DIR`. Use a credential-free JDBC URL. For remote PostgreSQL use `sslmode=verify-full` with the database CA and hostname. Use a private, writable CV directory outside the web root and keep backups outside the application and reverse-proxy document roots. The app has no signing key or map API key requirement. The reset delivery adapter remains a separate deployment decision.
+For production configure `SPRING_PROFILES_ACTIVE=prod`, `DATABASE_URL`, `DB_USER`, `DB_PASSWORD`, and `CV_STORAGE_DIR`. Use a credential-free JDBC URL. For remote PostgreSQL use `sslmode=verify-full` with the database CA and hostname. Use a private, writable CV directory outside the web root and keep backups outside the application and reverse-proxy document roots. The app has no signing key or map API key requirement. See the SendGrid settings below to enable password reset delivery.
 
 Terminate HTTPS at the application or a trusted reverse proxy. With a proxy, restrict direct access to the application, set `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` to its trusted address pattern, and have the proxy overwrite forwarded headers. Keep the frontend and API on one origin. No cross-origin credentialed requests are configured.
 
@@ -99,8 +99,23 @@ The migrations preserve existing user data and remove tagged synthetic visits an
 
 ### Password reset and Student Records
 
-- **UC10** starts from **Account → Sign in → Forgot password?**. The request endpoint returns the same 202 receipt for known and unknown addresses. The confirmation endpoint accepts a new password of 12–128 characters and a one-time reset token. V13 adds reset records to the existing token table. Each token expires after 30 minutes, and the database stores its SHA-256 hash. A successful reset invalidates outstanding reset links and existing sessions. The PostgreSQL tests use a private, in-memory delivery adapter. The running application has no email sender and issues no reset links until a delivery adapter is configured. A future adapter should link to `account.html?tab=reset#token=<token>` so the credential stays out of the HTTP URL.
+- **UC10** starts from **Account → Sign in → Forgot password?**. The request endpoint returns the same 202 receipt for known and unknown addresses. The confirmation endpoint accepts a new password of 12–128 characters and a one-time reset token. V13 adds reset records to the existing token table. Each token expires after 30 minutes, and the database stores its SHA-256 hash. A successful reset invalidates outstanding reset links and existing sessions. The PostgreSQL tests use a private, in-memory delivery adapter. Enable the SendGrid adapter below to send reset links from the running application.
 - **UC21** is under **Administration → People → Student Records**. Search the loaded records by student ID, institution, or CV ID. Add a record with a student ID and an existing primary CV ID. Edits may change the student ID, institution, and CV associations. An unrelated edit preserves both CV associations. Deletion returns a conflict for a record linked to a user account. The portal requires an administrator account provisioned through the database or by another administrator.
+
+### SendGrid password reset email
+
+Set these variables in the application environment or deployment secret store, then restart Spring Boot.
+
+| Variable | Value |
+| --- | --- |
+| `PASSWORD_RESET_EMAIL_ENABLED` | `true` |
+| `SENDGRID_API_KEY` | A SendGrid API key scoped to Mail Send. Store it as a secret. |
+| `MAIL_FROM` | A sender address verified in SendGrid. |
+| `APP_PUBLIC_ORIGIN` | The app origin, such as `https://atlas.example.com`. For local testing outside the `prod` profile, use `http://localhost:8080`. |
+
+A localhost reset link opens the app on the same device. Load any local environment file into the shell before starting Spring Boot.
+
+The application uses `smtp.sendgrid.net:587`, authenticates as `apikey`, and requires STARTTLS. Allow outbound TCP 587 from the deployment. Reset messages disable click and open tracking. The token is carried in the page URL fragment, and the existing reset screen removes it from the address bar. Delivery is disabled by default, so local tests can use the private test adapter.
 
 ### OOP and design patterns
 
