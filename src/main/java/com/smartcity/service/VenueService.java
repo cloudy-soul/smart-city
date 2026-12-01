@@ -7,7 +7,7 @@ import com.smartcity.exception.NotFoundException;
 import com.smartcity.factory.PlaceFactory;
 import com.smartcity.repository.CityRepository;
 import com.smartcity.repository.VenueRepository;
-import java.util.ArrayList;
+import com.smartcity.util.Coordinates;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,11 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class VenueService {
 
-    private final PlaceFactory placeFactory = new PlaceFactory();
+    private final PlaceFactory placeFactory;
     private final VenueRepository repository;
     private final CityRepository cityRepository;
 
-    public VenueService(VenueRepository repository, CityRepository cityRepository) {
+    public VenueService(VenueRepository repository, CityRepository cityRepository, PlaceFactory placeFactory) {
+        this.placeFactory = placeFactory;
         this.repository = repository;
         this.cityRepository = cityRepository;
     }
@@ -59,18 +60,14 @@ public class VenueService {
     }
 
     private Venue toEntity(VenueDto dto) {
-        Venue e = (Venue) placeFactory.createPlace("venue");
+        Venue e = (Venue) placeFactory.createPlace(PlaceFactory.VENUE);
         apply(e, dto);
         return e;
     }
 
     private void apply(Venue e, VenueDto dto) {
-        e.setName(dto.name());
-        e.setDescription(dto.description());
-        e.setLatitude(dto.latitude());
-        e.setLongitude(dto.longitude());
-        e.setAddress(dto.address());
-        e.setCity(dto.cityId() == null ? null : findCity(dto.cityId()));
+        e.updateDetails(dto.name(), dto.description(), new Coordinates(dto.latitude(), dto.longitude()),
+                dto.address(), findCity(dto.cityId()));
         e.setVenueType(dto.venueType());
         e.setCapacity(dto.capacity());
     }

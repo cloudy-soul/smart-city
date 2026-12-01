@@ -45,6 +45,29 @@ The migrations preserve existing user data and remove tagged synthetic visits an
 - Uploaded CVs use the existing owner download route `/api/cvs/{id}/file` and administrator review route `/api/cvs/{id}/review`. These routes replace the diagram's unused `CV.generateLink()` operation. CV metadata edits use the same domain method for uploaded and legacy records.
 - `PUT /api/studentses/{id}` updates the student ID and institution. Omit `CVId` and `cvsIds` to keep the current CV associations. Supply a CV ID or list to replace the corresponding association. An empty `cvsIds` list clears that list. The domain operation takes the student ID and institution as arguments, where the diagram shows a parameterless method.
 
+### OOP and design patterns
+
+- The three typed creation routes (`POST /api/tourism_places`, `/api/educational_institutions`, and `/api/venues`) call a shared `PlaceFactory` after DTO validation. Their services populate the selected subclass and persist it using the existing repositories. Unsupported factory type identifiers produce an `IllegalArgumentException` with a list of supported types. The API’s existing handler maps that exception to 400. The concrete routes select the type internally.
+- `GET /api/search` uses `PlaceSearchStrategy` for tourism, education, and venue queries, and `EventSearchStrategy` for sports. An unscoped search uses both. City, category, and other applicable filters are applied to the results. Live map search stays in the frontend.
+- `GET /api/places/{id}` reads different subclasses through the abstract `Place` type and the JOINED mapping. `getName(language)` falls back to the stored name because the model has no translations. `getCoordinates()` returns the required numeric pair, including zero values.
+
+#### Remaining generated placeholders
+
+The production source contains 32 remaining `UnsupportedOperationException` placeholders. None is invoked by a current application workflow. Paths below are relative to `src/main/java/com/smartcity`.
+
+| Status | File and methods | Decision needed |
+| --- | --- | --- |
+| Unused | `media/mediaAgent.java` — `generateLink`, `generatePath` | Decide whether there is a media feature beyond the existing CV download flow. If so, define its storage and link contracts. |
+| Unused | `entity/ForwardAgent.java` — `generateLink`, `forward` | Decide whether to implement external enquiry forwarding and define its destination and delivery contract. |
+| Unused | `entity/Monitoring.java` — `recordEvent`, `retrieveRecords` | Decide whether these operations serve a distinct event stream. The current monitoring CRUD, audit history, and visit collection use their own services. |
+| Deferred | `service/AuthService.java` — `authenticate`, `register`, `resetPassword`, `logout` | Decide the final authentication and account lifecycle design. The current account workflow uses a separate service. |
+| Deferred | `entity/Token.java` — `isExpired`; `entity/OnlineSession.java` — `startSession`, `endSession`, `validateSession` | Define token expiry and session lifecycle policy. |
+| Deferred | `security/JwtService.java` — `generateToken`, `validateToken`, `extractUser`; `security/JwtAuthenticationFilter.java` — `authenticateRequest` | Decide whether JWTs are part of the final design and where request authentication runs. |
+| Deferred | `security/PasswordEncoder.java` — `encode`, `matches`; `security/AccessControlService.java` — `checkPermission`, `checkRole`, `checkOwnership` | Define credentials and route authorization policy. |
+| Deferred | `security/RateLimitFilter.java` — `checkRequestLimit`, `blockExcessRequests` | Define scopes, limits, and the throttling response. |
+| Deferred | `config/SecurityConfig.java` — `configureAuthentication`, `configureAuthorization`; `config/CorsConfig.java` — `configureAllowedOrigins`; `config/SecurityHeadersConfig.java` — `configureSecurityHeaders` | Define the final security configuration, allowed origins, and response headers. |
+| Deferred | `util/InputSanitizer.java` — `validateInput`, `sanitizeInput`; `util/OutputEncoder.java` — `encodeOutput` | Decide the input and output boundaries, required validation, and encoding contexts. Current DTO and domain validation have their own call paths. |
+
 ### Tests
 
 ```bash

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,23 +29,26 @@ public class SearchService {
 
     private record Entry(Match match, String city, String category, String area, String date, String employment) {}
 
-    private SearchStrategy strategy;
+    private volatile SearchStrategy strategy;
+    private final Map<String, SearchStrategy> moduleStrategies;
     private CompanyRepository companies;
     private JobRepository jobs;
     private BusinessNewsRepository news;
 
     public SearchService(SearchStrategy strategy) {
         setStrategy(strategy);
+        this.moduleStrategies = Map.of();
     }
 
     @Autowired
     public SearchService(PlaceSearchStrategy places, EventSearchStrategy events, CompanyRepository companies,
                          JobRepository jobs, BusinessNewsRepository news) {
-        this(query -> {
+        this.strategy = query -> {
             List<BaseEntity> results = new ArrayList<>(places.search(query));
             results.addAll(events.search(query));
             return results;
-        });
+        };
+        this.moduleStrategies = Map.of("tourism", places, "education", places, "venues", places, "sports", events);
         this.companies = companies;
         this.jobs = jobs;
         this.news = news;
@@ -65,7 +69,10 @@ public class SearchService {
     public List<Match> search(Filters filters) {
         String q = filters.q();
         List<Entry> results = new ArrayList<>();
-        for (BaseEntity record : search(q)) {
+        String module = filters.module() == null ? "" : normalize(filters.module().strip());
+        SearchStrategy selected = moduleStrategies.get(module);
+        List<BaseEntity> records = selected == null ? search(q) : selected.search(q);
+        for (BaseEntity record : records) {
             if (record instanceof TourismPlace place) {
                 results.add(new Entry(new Match("tourism", place.getId()), place.getCity().getName(),
                         place.getCategory(), place.getAddress(), null, null));

@@ -4,11 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
-import org.junit.jupiter.api.Disabled;
+import com.smartcity.util.Coordinates;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class PlaceTest {
@@ -104,17 +105,34 @@ class PlaceTest {
         assertFalse(v.validate(o).isEmpty());
     }
 
-    @Disabled("Place.getName() behaviour is not specified in the diagram")
-    @Test
-    void getName1_behaviourNotSpecified() {
-        // TODO(diagram2app): specify the expected behaviour, implement it, then enable this test.
-        fail("not specified");
+    private static List<Place> concretePlaces() {
+        City city = new City("Casablanca", "Morocco", "", 0, 0);
+        return List.of(
+                new TourismPlace("Museum", "", 33, -7, "", city, "Culture", "", 0),
+                new EducationalInstitution("Library", "", -15, 25, "", city, "Library", "", "library@example.com"),
+                new Venue("Court", "", 0, 0, "", city, "Court", 100));
     }
 
-    @Disabled("Place.getCoordinates() behaviour is not specified in the diagram")
     @Test
-    void getCoordinates0_behaviourNotSpecified() {
-        // TODO(diagram2app): specify the expected behaviour, implement it, then enable this test.
-        fail("not specified");
+    void languageLookupFallsBackToStoredNameAcrossSubclasses() {
+        for (Place place : concretePlaces()) {
+            assertEquals(place.getName(), place.getName("fr"));
+            assertEquals(place.getName(), place.getName(null));
+        }
+    }
+
+    @Test
+    void coordinatesPreserveLatitudeAndLongitudeAcrossSubclasses() {
+        assertEquals(List.of(new Coordinates(33, -7), new Coordinates(-15, 25), new Coordinates(0, 0)),
+                concretePlaces().stream().map(Place::getCoordinates).toList());
+    }
+
+    @Test
+    void updateDetailsRejectsInvalidStateBeforeChangingPlace() {
+        Place place = concretePlaces().get(0);
+        assertThrows(IllegalArgumentException.class, () -> place.updateDetails("New name", "New description",
+                new Coordinates(1, 2), "New address", null));
+        assertEquals("Museum", place.getName());
+        assertEquals(new Coordinates(33, -7), place.getCoordinates());
     }
 }

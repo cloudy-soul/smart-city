@@ -17,10 +17,6 @@ import jakarta.validation.constraints.NotBlank;
 @Table(name = "places")
 @Inheritance(strategy = InheritanceType.JOINED)
 public abstract class Place extends BaseEntity {
-    // Keep all existing attributes, methods and constructors
-
-    // Keep your existing attributes and methods
-
     @NotBlank
     @Column(nullable = false)
     private String name;
@@ -42,6 +38,21 @@ public abstract class Place extends BaseEntity {
         this.description = description;
         this.latitude = latitude;
         this.longitude = longitude;
+        this.address = address;
+        this.city = city;
+    }
+
+    public void updateDetails(String name, String description, Coordinates coordinates, String address, City city) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Place name is required.");
+        }
+        if (city == null) {
+            throw new IllegalArgumentException("Place city is required.");
+        }
+        this.name = name;
+        this.description = description;
+        this.latitude = coordinates.latitude();
+        this.longitude = coordinates.longitude();
         this.address = address;
         this.city = city;
     }
@@ -95,13 +106,11 @@ public abstract class Place extends BaseEntity {
     }
 
     public String getName(String language) {
-        // TODO(diagram2app): the behaviour of Place.getName() is not specified in the diagram.
-        throw new UnsupportedOperationException("Place.getName() is not implemented: behaviour not specified");
+        return getName();
     }
 
     public Coordinates getCoordinates() {
-        // TODO(diagram2app): the behaviour of Place.getCoordinates() is not specified in the diagram.
-        throw new UnsupportedOperationException("Place.getCoordinates() is not implemented: behaviour not specified");
+        return new Coordinates(getLatitude(), getLongitude());
     }
 
     @Override

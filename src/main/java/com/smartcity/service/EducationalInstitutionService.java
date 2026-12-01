@@ -7,7 +7,7 @@ import com.smartcity.exception.NotFoundException;
 import com.smartcity.factory.PlaceFactory;
 import com.smartcity.repository.CityRepository;
 import com.smartcity.repository.EducationalInstitutionRepository;
-import java.util.ArrayList;
+import com.smartcity.util.Coordinates;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,11 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class EducationalInstitutionService {
 
-    private final PlaceFactory placeFactory = new PlaceFactory();
+    private final PlaceFactory placeFactory;
     private final EducationalInstitutionRepository repository;
     private final CityRepository cityRepository;
 
-    public EducationalInstitutionService(EducationalInstitutionRepository repository, CityRepository cityRepository) {
+    public EducationalInstitutionService(EducationalInstitutionRepository repository, CityRepository cityRepository, PlaceFactory placeFactory) {
+        this.placeFactory = placeFactory;
         this.repository = repository;
         this.cityRepository = cityRepository;
     }
@@ -59,18 +60,14 @@ public class EducationalInstitutionService {
     }
 
     private EducationalInstitution toEntity(EducationalInstitutionDto dto) {
-        EducationalInstitution e = (EducationalInstitution) placeFactory.createPlace("education");
+        EducationalInstitution e = (EducationalInstitution) placeFactory.createPlace(PlaceFactory.EDUCATION);
         apply(e, dto);
         return e;
     }
 
     private void apply(EducationalInstitution e, EducationalInstitutionDto dto) {
-        e.setName(dto.name());
-        e.setDescription(dto.description());
-        e.setLatitude(dto.latitude());
-        e.setLongitude(dto.longitude());
-        e.setAddress(dto.address());
-        e.setCity(dto.cityId() == null ? null : findCity(dto.cityId()));
+        e.updateDetails(dto.name(), dto.description(), new Coordinates(dto.latitude(), dto.longitude()),
+                dto.address(), findCity(dto.cityId()));
         e.setInstitutionType(dto.institutionType());
         e.setWebsite(dto.website());
         e.setContactEmail(dto.contactEmail());

@@ -463,8 +463,11 @@ class PostgresWorkflowTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].module").value("tourism"));
         mvc.perform(get("/api/search").param("q", "waterfront").param("city", "rabat"))
                 .andExpect(status().isOk()).andExpect(content().json("[]"));
-        mvc.perform(get("/api/search").param("q", "Basketball").param("module", "sports"))
+        mvc.perform(get("/api/search").param("q", "Basketball").param("module", "sports")
+                        .param("city", "Casablanca").param("category", "Sport event"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].module").value("sports"));
+        mvc.perform(get("/api/search").param("q", "Basketball").param("module", "sports").param("category", "Culture"))
+                .andExpect(status().isOk()).andExpect(content().json("[]"));
     }
 
     @Test

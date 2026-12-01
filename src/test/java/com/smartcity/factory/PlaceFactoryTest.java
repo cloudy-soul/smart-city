@@ -25,6 +25,8 @@ class PlaceFactoryTest {
         assertInstanceOf(TourismPlace.class, factory.createPlace("TourismPlace"));
         assertInstanceOf(EducationalInstitution.class, factory.createPlace("education"));
         assertInstanceOf(Venue.class, factory.createPlace("venue"));
-        assertThrows(IllegalArgumentException.class, () -> factory.createPlace("unknown"));
+        var error = assertThrows(IllegalArgumentException.class, () -> factory.createPlace("unknown"));
+        assertEquals("Unknown place type: unknown. Supported types are tourism, education, and venue.", error.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> factory.createPlace(null));
     }
 }

@@ -12,7 +12,7 @@ import com.smartcity.repository.EducationalInstitutionRepository;
 import com.smartcity.repository.PlaceRepository;
 import com.smartcity.repository.TourismPlaceRepository;
 import com.smartcity.repository.VenueRepository;
-import java.util.ArrayList;
+import com.smartcity.util.Coordinates;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,7 +71,7 @@ public class PlaceService {
 
     public PlaceDto update(Long id, PlaceDto dto) {
         Place e = load(id);
-        apply(e, dto, true);
+        apply(e, dto);
         return toDto(repository.save(e));
     }
 
@@ -93,21 +93,18 @@ public class PlaceService {
         );
     }
 
-    private void apply(Place e, PlaceDto dto, boolean includeConstructorFields) {
-        if (includeConstructorFields) { e.setName(dto.name()); }
-        if (includeConstructorFields) { e.setDescription(dto.description()); }
-        if (includeConstructorFields) { e.setLatitude(dto.latitude()); }
-        if (includeConstructorFields) { e.setLongitude(dto.longitude()); }
-        if (includeConstructorFields) { e.setAddress(dto.address()); }
-        if (includeConstructorFields) { e.setCity(dto.cityId() == null ? null : findCity(dto.cityId())); }
+    private void apply(Place e, PlaceDto dto) {
+        e.updateDetails(dto.name(), dto.description(), new Coordinates(dto.latitude(), dto.longitude()),
+                dto.address(), findCity(dto.cityId()));
     }
 
     private PlaceDto toDto(Place e) {
+        var coordinates = e.getCoordinates();
         return new PlaceDto(e.getId(),
                 e.getName(),
                 e.getDescription(),
-                e.getLatitude(),
-                e.getLongitude(),
+                coordinates.latitude(),
+                coordinates.longitude(),
                 e.getAddress(),
                 e.getCity() == null ? null : e.getCity().getId());
     }
