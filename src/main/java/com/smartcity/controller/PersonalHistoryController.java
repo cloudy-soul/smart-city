@@ -1,5 +1,6 @@
 package com.smartcity.controller;
 
+import jakarta.validation.constraints.Positive;
 import com.smartcity.service.CurrentResident;
 import java.sql.Array;
 import java.time.Instant;
@@ -47,7 +48,7 @@ public class PersonalHistoryController {
     @PutMapping("/favourites/{module}/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
-    public void saveFavourite(@PathVariable String module, @PathVariable long id) {
+    public void saveFavourite(@PathVariable String module, @PathVariable @Positive long id) {
         String column = column(module);
         Long user = resident.require().getId();
         if (module.equalsIgnoreCase("news") && !Boolean.TRUE.equals(jdbc.queryForObject(
@@ -60,7 +61,7 @@ public class PersonalHistoryController {
     @DeleteMapping("/favourites/{module}/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
-    public void removeFavourite(@PathVariable String module, @PathVariable long id) {
+    public void removeFavourite(@PathVariable String module, @PathVariable @Positive long id) {
         jdbc.update("delete from favourites where user_id = ? and " + column(module) + " = ?", resident.require().getId(), id);
     }
 

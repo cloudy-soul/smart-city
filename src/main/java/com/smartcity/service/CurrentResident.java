@@ -2,7 +2,8 @@ package com.smartcity.service;
 
 import com.smartcity.entity.Users;
 import com.smartcity.repository.UsersRepository;
-import jakarta.servlet.http.HttpServletRequest;
+import com.smartcity.security.AccountPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -12,23 +13,19 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class CurrentResident {
 
-    public static final String SESSION_USER = "atlas.user";
-    public static final String SESSION_CREDENTIAL_VERSION = "atlas.credentialVersion";
-    private final HttpServletRequest request;
     private final UsersRepository users;
     private final JdbcTemplate jdbc;
 
-    public CurrentResident(HttpServletRequest request, UsersRepository users, JdbcTemplate jdbc) {
-        this.request = request;
+    public CurrentResident(UsersRepository users, JdbcTemplate jdbc) {
         this.users = users;
         this.jdbc = jdbc;
     }
 
     public Users find() {
-        var session = request.getSession(false);
-        if (session == null || !(session.getAttribute(SESSION_USER) instanceof Long id)) return null;
-        int version = session.getAttribute(SESSION_CREDENTIAL_VERSION) instanceof Integer value ? value : 0;
-        return users.findById(id).filter(user -> user.getCredentialVersion() == version).orElse(null);
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !(authentication.getPrincipal() instanceof AccountPrincipal principal)) return null;
+        return users.findById(principal.id())
+                .filter(user -> user.getCredentialVersion() == principal.credentialVersion()).orElse(null);
     }
 
     public Users require() {

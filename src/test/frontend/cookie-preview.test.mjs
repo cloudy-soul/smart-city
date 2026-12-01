@@ -99,7 +99,7 @@ test("opt-in counts only new navigations, then revocation stops collection",asyn
   const calls=[];
   globalThis.fetch=async (url,options)=>{
     calls.push({url,options});
-    return {ok:true,json:async()=>({enabled:true})};
+    return {ok:true,json:async()=>url==="/api/account/csrf"?{headerName:"X-CSRF-TOKEN",token:"test-csrf"}:{enabled:true}};
   };
   updateCookieBanner("en",element());
   buttons.essential.onclick();
@@ -123,14 +123,20 @@ test("opt-in counts only new navigations, then revocation stops collection",asyn
   await recordNavigation("jobs");
   assert.deepEqual(calls.map(call=>[call.url,call.options.body]),[
     ["/api/atlas-visits/collection",undefined],
+    ["/api/account/csrf",undefined],
     ["/api/atlas-visits",'{"page":"TOURISM"}'],
+    ["/api/account/csrf",undefined],
     ["/api/atlas-visits",'{"page":"TOURISM"}']
   ]);
+  assert.ok(calls.filter(call=>call.url==="/api/atlas-visits")
+    .every(call=>call.options.headers["X-CSRF-TOKEN"]==="test-csrf"));
 });
+
+const csrfResponse={ok:true,json:async()=>({headerName:"X-CSRF-TOKEN",token:"test-csrf"})};
 
 test("account route 404 identifies a stale or missing Spring Boot server",async()=>{
   const {request}=await import("../../main/resources/static/catalog-api.js");
-  globalThis.fetch=async ()=>({ok:false,status:404,json:async()=>({})});
+  globalThis.fetch=async url=>url.endsWith("/csrf")?csrfResponse:({ok:false,status:404,json:async()=>({})});
   await assert.rejects(request("account/register","POST",{}),/current Spring Boot server/);
   await assert.rejects(request("tourism_places/123"),/Request failed \(404\)/);
 });
@@ -138,11 +144,11 @@ test("account route 404 identifies a stale or missing Spring Boot server",async(
 test("a stale server's account update error explains how to recover",async()=>{
   const {request}=await import("../../main/resources/static/catalog-api.js");
   for(const status of [404,405]){
-    globalThis.fetch=async ()=>({ok:false,status,json:async()=>({})});
+    globalThis.fetch=async url=>url.endsWith("/csrf")?csrfResponse:({ok:false,status,json:async()=>({})});
     await assert.rejects(request("account","PUT",{}),/Restart it from the current project/);
     await assert.rejects(request("account/password","PUT",{}),/Restart it from the current project/);
   }
-  globalThis.fetch=async ()=>({ok:false,status:403,json:async()=>({detail:"The current password is incorrect."})});
+  globalThis.fetch=async url=>url.endsWith("/csrf")?csrfResponse:({ok:false,status:403,json:async()=>({detail:"The current password is incorrect."})});
   await assert.rejects(request("account/password","PUT",{}),/The current password is incorrect/);
 });
 

@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 class AuthServiceTest {
 
     private static AuthService sample() {
-        return new AuthService();
+        return new AuthService(null, null, null, java.util.Optional.empty());
     }
 
     @Test
@@ -27,13 +27,6 @@ class AuthServiceTest {
     @Disabled("AuthService.register() behaviour is not specified in the diagram")
     @Test
     void register0_behaviourNotSpecified() {
-        // TODO(diagram2app): specify the expected behaviour, implement it, then enable this test.
-        fail("not specified");
-    }
-
-    @Disabled("AuthService.resetPassword() behaviour is not specified in the diagram")
-    @Test
-    void resetPassword0_behaviourNotSpecified() {
         // TODO(diagram2app): specify the expected behaviour, implement it, then enable this test.
         fail("not specified");
     }

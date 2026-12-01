@@ -9,6 +9,7 @@ import com.smartcity.repository.BusinessNewsRepository;
 import com.smartcity.repository.CompanyRepository;
 import com.smartcity.repository.JobRepository;
 import java.text.Normalizer;
+import jakarta.validation.constraints.Size;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -25,7 +26,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class SearchService {
 
     public record Match(String module, Long id) {}
-    public record Filters(String q, String city, String module, String category, String area, String date, String employment) {}
+    public record Filters(@Size(max = 255) String q, @Size(max = 255) String city,
+                          @Size(max = 32) String module, @Size(max = 255) String category,
+                          @Size(max = 255) String area, @Size(max = 32) String date,
+                          @Size(max = 255) String employment) {}
 
     private record Entry(Match match, String city, String category, String area, String date, String employment) {}
 

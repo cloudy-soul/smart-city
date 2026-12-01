@@ -38,7 +38,7 @@ async function loadCatalog(){
   if(account&&tab==="cv"&&view.params.get("edit")==="new")return;
   const entries=Object.entries(collections).flatMap(([section,url])=>{
     if(section==="activity")return [];
-    if(section==="users")return admin&&tab==="users"?[[section,url]]:[];
+    if(section==="users"||section==="students")return admin&&tab===section?[[section,url]]:[];
     if(section==="bookings"||section==="applications"){
       if(admin)return [[section,url]];
       return account&&canUse()&&tab===section?[[section,url+"/mine"]]:[];
@@ -91,6 +91,16 @@ let travelTimer;
 let walkTimer;
 let preview;
 let notice="";
+let resetToken;
+function readResetToken(){
+  const url=new URL(location.href);
+  if(!url.pathname.endsWith("/account.html")||url.searchParams.get("tab")!=="reset")return;
+  if(url.hash){
+    resetToken=new URLSearchParams(url.hash.slice(1)).get("token");
+    history.replaceState({}, "",url.pathname+url.search);
+  }
+}
+readResetToken();
 
 
 
@@ -131,6 +141,7 @@ function readView(){
 function navigate(href,replace=false){
   const url=new URL(href,location.href);
   history[replace?"replaceState":"pushState"]({}, "",url.pathname+url.search+url.hash);
+  readResetToken();
   dialog.close();
   render(true);
   recordNavigation(view.name);
@@ -866,6 +877,17 @@ const passwordFields=[input("currentPassword","Current password","password"),
 
 function renderAccount(){
   const tab=view.params.get("tab")||(canUse()?"profile":"signin");
+  if(tab==="forgot"||tab==="reset"){
+    const requestReset=tab==="forgot";
+    const form=requestReset
+      ? pageForm([input("email","Email","email")],{},"Request reset link",["email"],"forgot")
+      : resetToken
+        ? pageForm(passwordFields.slice(1),{},"Set new password",["newPassword","confirm"],"reset")
+        : info("Open the link from your password reset message.")+link("Request a reset link",cityPath("account",{tab:"forgot"}),"action");
+    root.innerHTML=page(tags("Account")+statusLine()+accountForm("Reset password",form+
+      link("Back to sign in",cityPath("account",{tab:"signin"}),"action")));
+    return;
+  }
   if(canUse()&&["cv","bookings","applications","favourites"].includes(tab)){renderPersonalAccount(tab);return;}
   const credentials=[input("email","Email","email"),input("password","Password","password")];
   const registration=[input("name","Full name"),...credentials,input("confirm","Confirm password","password"),
@@ -876,7 +898,8 @@ function renderAccount(){
     const form=registering?registration:credentials;
     content=accountNav()+accountForm(registering?"Register":"Sign in",
       pageForm(form,{},registering?"Register":"Sign in",form.filter(item=>item.key!=="student").map(item=>item.key),
-        registering?"register":"signin"));
+        registering?"register":"signin")+
+      (registering?"":link("Forgot password?",cityPath("account",{tab:"forgot"}),"action")));
   }else{
     content=personalNav("profile")+
       accountForm("Edit profile",info("Turning off student status pauses CV access and new job applications. Your existing records are kept.")+
@@ -888,6 +911,25 @@ function renderAccount(){
 }
 
 function accountSubmit(form,type){
+  if(type==="forgot"||type==="reset"){
+    submitWorkflow(form,async ()=>{
+      const data=new FormData(form);
+      if(type==="forgot"){
+        const result=await request("account/password-reset","POST",{email:data.get("email")});
+        form.reset();
+        formStatus(form,result.message);
+        return;
+      }
+      const newPassword=data.get("newPassword");
+      if(newPassword!==data.get("confirm"))throw new Error("Passwords must match.");
+      await request("account/password-reset/confirm","POST",{token:resetToken,newPassword});
+      resetToken=null;
+      state.user=null;
+      notice="Password reset. Sign in with your new password.";
+      navigate(cityPath("account",{tab:"signin"}),true);
+    });
+    return;
+  }
   if(type==="profile"||type==="password"){
     submitWorkflow(form,async ()=>{
       const data=values(form,type==="profile"?profileFields:passwordFields);
@@ -917,7 +959,7 @@ function accountSubmit(form,type){
   });
 }
 
-const tableLabels={note:"Cover note",total:"Total (MAD)",name:"Name",email:"Email",role:"Role",enabled:"Enabled",status:"Status",date:"Date",source:"Source",category:"Category",quantity:"Tickets",cv:"CV",owner:"Account",city:"City",venue:"Venue"};
+const tableLabels={studentID:"Student ID",institution:"Institution",CVId:"Primary CV ID",note:"Cover note",total:"Total (MAD)",name:"Name",email:"Email",role:"Role",enabled:"Enabled",status:"Status",date:"Date",source:"Source",category:"Category",quantity:"Tickets",cv:"CV",owner:"Account",city:"City",venue:"Venue"};
 function table(rows,columns,actions){
   if(!rows.length) return '<p>'+label("Nothing to display.")+'</p>';
   return '<div class="table-scroll"><table><thead><tr>'+columns.map(key=>'<th scope="col">'+label(tableLabels[key]||key)+'</th>').join("")+
@@ -930,9 +972,7 @@ function table(rows,columns,actions){
 function renderAdmin(){
   if(!state.user?.admin){
     root.innerHTML=page(tags("Administration")+info("Administrator sign-in is required.")+
-      (state.user?accountForm("First administrator setup",info("Enter the setup token configured by the server operator.")+
-        pageForm([input("token","Setup token","password")],{},"Set up administrator",["token"],"bootstrap-admin")):
-        link("Sign in",cityPath("account",{tab:"signin",returnTo:location.pathname+location.search}),"action")));
+      (state.user?"":link("Sign in",cityPath("account",{tab:"signin",returnTo:location.pathname+location.search}),"action")));
     return;
   }
   const tab=Object.hasOwn(adminSections,view.params.get("tab"))?view.params.get("tab"):"overview";
@@ -1083,7 +1123,46 @@ function editCatalog(section,record){
     });
 }
 
+function editStudent(record){
+  const institutions=choicesFor("education");
+  if(record?.institutionRef&&!institutions.some(choice=>choice.value===record.institutionRef)){
+    institutions.push({value:record.institutionRef,label:"Institution #"+record.educationalInstitutionId});
+  }
+  const schema=[
+    input("studentID","Student ID","number"),
+    input("institutionRef","Educational institution","select",[{value:"",label:"No institution"},...institutions]),
+    input("CVId","Primary CV ID","number"),
+    input("additional","Additional CV IDs (comma-separated)")
+  ];
+  const initial={...record,additional:record?.cvsIds.join(", ")||""};
+  showDialog(record?"Edit student record":"Add student record",
+    simpleForm(schema,initial,"Save",record?["studentID"]:["studentID","CVId"]), form=>submitWorkflow(form,async ()=>{
+      const row=values(form,schema);
+      const positiveId=value=>Number.isSafeInteger(value)&&value>0;
+      if(!positiveId(row.studentID)||(row.CVId!==null&&!positiveId(row.CVId))){
+        throw new Error("Enter positive whole numbers for student and CV IDs.");
+      }
+      const institutionId=row.institutionRef===record?.institutionRef
+        ? record.educationalInstitutionId : byId(row.institutionRef)?.apiId;
+      const payload={studentID:row.studentID,educationalInstitutionId:institutionId??null};
+      if(row.CVId!==null&&row.CVId!==record?.CVId)payload.CVId=row.CVId;
+      if(row.additional!==initial.additional){
+        const ids=row.additional?row.additional.split(",").map(item=>Number(item.trim())):[];
+        if(ids.some(id=>!positiveId(id)))throw new Error("Enter comma-separated positive whole numbers for additional CV IDs.");
+        payload.cvsIds=ids;
+      }
+      await request(collections.students+(record?"/"+record.apiId:""),record?"PUT":"POST",payload);
+      dialog.close();
+      notice="Student record saved.";
+      await loadCatalog();
+    }));
+}
+
 function adminEdit(section,record){
+  if(section==="students"){
+    if(inAdmin()&&state.user?.admin&&(!record||record.module===section))editStudent(record);
+    return;
+  }
   if(!inAdmin()||!state.user?.admin||!Object.hasOwn(catalogFields,section))return;
   if(record&&record.module!==section)return;
   if(section!=="applications"||record?.status==="Pending")editCatalog(section,record);
@@ -1180,9 +1259,20 @@ const actionHandlers={
   "admin-cancel-booking":button=>adminAction(button,"Cancel booking","bookings","admin-cancel"),
   "admin-add":button=>adminEdit(button.dataset.section),
   "admin-edit":button=>adminEdit(button.dataset.section,byId(button.dataset.id)),
-  "admin-details":button=>{
+  "admin-details":async button=>{
     if(!inAdmin())return;
     const record=byId(button.dataset.id);
+    if(record?.module==="students"){
+      try{
+        const row=catalogRecord("students",await request(collections.students+"/"+record.apiId),state.records);
+        if(!inAdmin()||view.params.get("tab")!=="students")return;
+        const items=[["Student ID",row.studentID],["Educational institution",row.institution],
+          ["Primary CV ID",row.CVId],["Additional CV IDs",row.cvsIds.join(", ")]];
+        showDialog(row.name,"<dl>"+items.map(([key,value])=>"<dt>"+label(key)+"</dt><dd>"+
+          esc(value||"—")+"</dd>").join("")+"</dl>");
+      }catch(error){notification(error.message);}
+      return;
+    }
     if(record?.module==="activity"){
       showDialog(record.name,'<p>'+esc(record.operation+" · "+record.date+" · "+record.source)+'</p><p>Changed fields: '+
         esc(record.description)+'</p>'+auditValues("Before",record.beforeValues)+auditValues("After",record.afterValues)+
@@ -1223,16 +1313,6 @@ document.addEventListener("submit",event=>{
   event.preventDefault();
   if(type==="dialog"){formHandler?.(event.target);return;}
   if(type==="personal-cv"){uploadCV(event.target);return;}
-  if(type==="bootstrap-admin"){
-    const form=event.target;
-    submitWorkflow(form,async ()=>{
-      await request("account/bootstrap-admin","POST",{token:new FormData(form).get("token")});
-      state.user=await request("account");
-      notice="Administrator access granted.";
-      await loadCatalog();
-    });
-    return;
-  }
   if(type==="global-search"){
     const {city,q}=Object.fromEntries(new FormData(event.target));
     navigate(path("search",{city,q:q.trim()}));
@@ -1245,7 +1325,7 @@ document.addEventListener("keydown",event=>{
   if(!key||view.name!=="city"||dialog.open||event.target.closest?.("input,select,textarea,button,[contenteditable]"))return;
   event.preventDefault();walk(key);
 });
-window.addEventListener("popstate",()=>{dialog.close();notice="";render(true);recordNavigation(view.name);loadCatalog();});
+window.addEventListener("popstate",()=>{readResetToken();dialog.close();notice="";render(true);recordNavigation(view.name);loadCatalog();});
 change(lang());
 recordNavigation(view.name);
 request("account").then(user=>{state.user=user;render();}).catch(()=>{}).finally(()=>loadCatalog());

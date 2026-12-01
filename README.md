@@ -21,7 +21,7 @@ From the project root:
 
 Open http://localhost:8080/ and register through **Account**. A student account can upload PDF CVs and apply for jobs. Use a writable upload directory outside the app's static files. Back it up alongside PostgreSQL.
 
-A new PostgreSQL database starts without directory records or accounts. To set up the first administrator, configure **ATLAS_ADMIN_BOOTSTRAP_TOKEN** with a private random value of at least 32 characters before starting Spring Boot. Register and sign in to the account to promote. Open **Administration → First administrator setup** and enter the token. The setup accepts a promotion only when there are no administrators. Remove the token from the server environment once setup is complete.
+A new database starts without directory records or accounts. Register a normal account first, then have the database operator grant the initial administrator role using the procedure under **Security and deployment**. Existing administrators can grant further access in **Administration → People → Users and roles**.
 
 After setup, an administrator can grant access to another registered account from **Administration → Users and roles**.
 
@@ -30,6 +30,58 @@ Set **APP_ANALYTICS_COLLECTION_ENABLED=true** to count future opted-in visits. A
 ### Registration returns 404 or saving your profile returns 405
 
 A Spring Boot process started before an account route was added can serve the updated frontend while still returning 404 for registration or 405 for profile and password updates. Stop the old process from the terminal where it is running, restart it from the current source with the same database settings, and reload the page. Use the Spring Boot URL when registering.
+
+### Security and deployment
+
+The frontend and API are same-origin. The session cookie is HttpOnly and SameSite=Lax. The `prod` profile makes it Secure and adds HSTS on HTTPS responses. Local development uses `http://localhost:8080` with the default profile and `SESSION_COOKIE_SECURE=false`. All API writes, including authentication, reset, multipart upload, and consented analytics collection, require a session-bound CSRF token from `GET /api/account/csrf`. Keep the session cookie and send the returned token in the named header.
+
+| Access | API surface |
+| --- | --- |
+| Public | Read-only city catalogue, public business news, search, and analytics collection settings. Registration, sign-in, reset request/confirmation, and consented visit intake accept guest requests with CSRF. |
+| Signed in | Own profile and password, favourites, CV upload/edit/download, ticket reservations/cancellation, and job submissions. Personal lists and mutations resolve the user from the authenticated account. |
+| Administrator | Student records, directory writes, venue scheduling, role grants, publishing, booking/application review, audit, and analytics reports. Accounts already linked to an administrator retain their role. |
+| Blocked | Legacy token/session APIs, browser-based administrator setup, and unlisted static paths. |
+
+For production configure `SPRING_PROFILES_ACTIVE=prod`, `DATABASE_URL`, `DB_USER`, `DB_PASSWORD`, and `CV_STORAGE_DIR`. Use a credential-free JDBC URL. For remote PostgreSQL use `sslmode=verify-full` with the database CA and hostname. Use a private, writable CV directory outside the web root and keep backups outside the application and reverse-proxy document roots. The app has no signing key or map API key requirement. The reset delivery adapter remains a separate deployment decision.
+
+Terminate HTTPS at the application or a trusted reverse proxy. With a proxy, restrict direct access to the application, set `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` to its trusted address pattern, and have the proxy overwrite forwarded headers. Keep the frontend and API on one origin. No cross-origin credentialed requests are configured.
+
+Rate limits use independent per-route, per-client-IP windows. Configure `APP_SECURITY_RATE_LIMIT_WINDOW` (default `1m`), `APP_SECURITY_RATE_LIMIT_SIGNIN` (12), `APP_SECURITY_RATE_LIMIT_REGISTER` (6), `APP_SECURITY_RATE_LIMIT_RESET` (6), and `APP_SECURITY_RATE_LIMIT_SENSITIVE` (60). The last limit applies independently to reset confirmation, password changes, CV writes, and visit intake. These counters are local to one process. For multiple instances, enforce a shared limit at the trusted ingress as well.
+
+Use a non-owner runtime role with no schema creation, superuser, or role-grant privileges. The migration role owns the schema and runs Flyway separately. The production profile disables Flyway at normal startup. For a dedicated migration launch use `SPRING_FLYWAY_ENABLED=true` with `SPRING_FLYWAY_URL`, `SPRING_FLYWAY_USER`, and `SPRING_FLYWAY_PASSWORD`; remove these from the runtime environment after migration. As the schema owner, adapt the schema and role names below. Keep the application database and schema dedicated to Smart City.
+
+```sql
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT CONNECT ON DATABASE smartcity TO smartcity_runtime;
+GRANT USAGE ON SCHEMA public TO smartcity_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  admins, bookings, business_news, cities, companies, company_specialties,
+  cv_key_words, cv_skills, cvs, educational_institutions, favourites, job_applications,
+  jobs, monitorings, places, sport_events, studentses, tokens, tourism_places,
+  touristses, users_roles, userses, venue_slots, venues
+  TO smartcity_runtime;
+GRANT SELECT ON online_sessions TO smartcity_runtime;
+GRANT SELECT, INSERT ON audit_history, atlas_visits TO smartcity_runtime;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO smartcity_runtime;
+```
+
+Provision the first administrator as a database operator after registering the target account. In `psql`, set `admin_email` to that account's login address, then run the following as one transaction. An operator can verify that exactly one user was updated.
+
+```sql
+BEGIN;
+LOCK TABLE admins IN SHARE ROW EXCLUSIVE MODE;
+WITH candidate AS (
+  SELECT id FROM userses
+  WHERE username = lower(:'admin_email') AND password_hash IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM userses WHERE admin_id IS NOT NULL)
+  FOR UPDATE
+), created AS (
+  INSERT INTO admins (adminid, authorization_level)
+  SELECT id, 1 FROM candidate RETURNING id, adminid
+)
+UPDATE userses SET admin_id = created.id FROM created WHERE userses.id = created.adminid;
+COMMIT;
+```
 
 ### Upgrade an existing Hibernate-managed database
 
@@ -45,6 +97,11 @@ The migrations preserve existing user data and remove tagged synthetic visits an
 - Uploaded CVs use the existing owner download route `/api/cvs/{id}/file` and administrator review route `/api/cvs/{id}/review`. These routes replace the diagram's unused `CV.generateLink()` operation. CV metadata edits use the same domain method for uploaded and legacy records.
 - `PUT /api/studentses/{id}` updates the student ID and institution. Omit `CVId` and `cvsIds` to keep the current CV associations. Supply a CV ID or list to replace the corresponding association. An empty `cvsIds` list clears that list. The domain operation takes the student ID and institution as arguments, where the diagram shows a parameterless method.
 
+### Password reset and Student Records
+
+- **UC10** starts from **Account → Sign in → Forgot password?**. The request endpoint returns the same 202 receipt for known and unknown addresses. The confirmation endpoint accepts a new password of 12–128 characters and a one-time reset token. V13 adds reset records to the existing token table. Each token expires after 30 minutes, and the database stores its SHA-256 hash. A successful reset invalidates outstanding reset links and existing sessions. The PostgreSQL tests use a private, in-memory delivery adapter. The running application has no email sender and issues no reset links until a delivery adapter is configured. A future adapter should link to `account.html?tab=reset#token=<token>` so the credential stays out of the HTTP URL.
+- **UC21** is under **Administration → People → Student Records**. Search the loaded records by student ID, institution, or CV ID. Add a record with a student ID and an existing primary CV ID. Edits may change the student ID, institution, and CV associations. An unrelated edit preserves both CV associations. Deletion returns a conflict for a record linked to a user account. The portal requires an administrator account provisioned through the database or by another administrator.
+
 ### OOP and design patterns
 
 - The three typed creation routes (`POST /api/tourism_places`, `/api/educational_institutions`, and `/api/venues`) call a shared `PlaceFactory` after DTO validation. Their services populate the selected subclass and persist it using the existing repositories. Unsupported factory type identifiers produce an `IllegalArgumentException` with a list of supported types. The API’s existing handler maps that exception to 400. The concrete routes select the type internally.
@@ -53,18 +110,17 @@ The migrations preserve existing user data and remove tagged synthetic visits an
 
 #### Remaining generated placeholders
 
-The production source contains 32 remaining `UnsupportedOperationException` placeholders. None is invoked by a current application workflow. Paths below are relative to `src/main/java/com/smartcity`.
+The production source contains 26 remaining `UnsupportedOperationException` placeholders. None is invoked by a current application workflow. Paths below are relative to `src/main/java/com/smartcity`.
 
 | Status | File and methods | Decision needed |
 | --- | --- | --- |
 | Unused | `media/mediaAgent.java` — `generateLink`, `generatePath` | Decide whether there is a media feature beyond the existing CV download flow. If so, define its storage and link contracts. |
 | Unused | `entity/ForwardAgent.java` — `generateLink`, `forward` | Decide whether to implement external enquiry forwarding and define its destination and delivery contract. |
 | Unused | `entity/Monitoring.java` — `recordEvent`, `retrieveRecords` | Decide whether these operations serve a distinct event stream. The current monitoring CRUD, audit history, and visit collection use their own services. |
-| Deferred | `service/AuthService.java` — `authenticate`, `register`, `resetPassword`, `logout` | Decide the final authentication and account lifecycle design. The current account workflow uses a separate service. |
-| Deferred | `entity/Token.java` — `isExpired`; `entity/OnlineSession.java` — `startSession`, `endSession`, `validateSession` | Define token expiry and session lifecycle policy. |
+| Deferred | `service/AuthService.java` — `authenticate`, `register`, `logout` | Decide the final authentication and account lifecycle design. The current account workflow uses a separate service. |
+| Deferred | `entity/OnlineSession.java` — `startSession`, `endSession`, `validateSession` | Define the legacy session lifecycle policy. |
 | Deferred | `security/JwtService.java` — `generateToken`, `validateToken`, `extractUser`; `security/JwtAuthenticationFilter.java` — `authenticateRequest` | Decide whether JWTs are part of the final design and where request authentication runs. |
-| Deferred | `security/PasswordEncoder.java` — `encode`, `matches`; `security/AccessControlService.java` — `checkPermission`, `checkRole`, `checkOwnership` | Define credentials and route authorization policy. |
-| Deferred | `security/RateLimitFilter.java` — `checkRequestLimit`, `blockExcessRequests` | Define scopes, limits, and the throttling response. |
+| Deferred | `security/AccessControlService.java` — `checkPermission`, `checkRole`, `checkOwnership` | Define route authorization policy. |
 | Deferred | `config/SecurityConfig.java` — `configureAuthentication`, `configureAuthorization`; `config/CorsConfig.java` — `configureAllowedOrigins`; `config/SecurityHeadersConfig.java` — `configureSecurityHeaders` | Define the final security configuration, allowed origins, and response headers. |
 | Deferred | `util/InputSanitizer.java` — `validateInput`, `sanitizeInput`; `util/OutputEncoder.java` — `encodeOutput` | Decide the input and output boundaries, required validation, and encoding contexts. Current DTO and domain validation have their own call paths. |
 

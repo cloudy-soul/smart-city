@@ -12,7 +12,12 @@ public interface UsersRepository extends JpaRepository<Users, Long> {
     @Query("select user from Users user where user.id = :id")
     Optional<Users> lockById(Long id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select user from Users user where user.account.username = :email and user.account.passwordHash is not null")
+    Optional<Users> lockAccountByEmail(String email);
+
     boolean existsByAdminIsNotNull();
+    boolean existsByStudentsId(Long id);
 
     Optional<Users> findFirstByAccountUsername(String username);
     Optional<Users> findFirstByUserCodeOrderById(String userCode);

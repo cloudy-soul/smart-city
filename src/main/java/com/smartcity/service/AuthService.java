@@ -1,40 +1,44 @@
 package com.smartcity.service;
 
+import com.smartcity.entity.Token;
+import com.smartcity.repository.TokenRepository;
 import com.smartcity.repository.UsersRepository;
-import com.smartcity.security.JwtService;
 import com.smartcity.security.PasswordEncoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Optional;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * AuthService - generated from the UML diagram by diagram2app.
  */
+@Service
 public class AuthService {
 
-    private UsersRepository usersRepository;
-    private PasswordEncoder passwordEncoder;
-    private JwtService jwtService;
+    private static final Duration RESET_LIFETIME = Duration.ofMinutes(30);
+    private static final SecureRandom RANDOM = new SecureRandom();
 
-    public UsersRepository getUsersRepository() {
-        return usersRepository;
-    }
+    private final UsersRepository users;
+    private final TokenRepository tokens;
+    private final PasswordEncoder passwords;
+    private final Optional<PasswordResetDelivery> delivery;
 
-    public void setUsersRepository(UsersRepository usersRepository) {
-        this.usersRepository = usersRepository;
-    }
-
-    public PasswordEncoder getPasswordEncoder() {
-        return passwordEncoder;
-    }
-
-    public void setPasswordEncoder(PasswordEncoder passwordEncoder) {
-        this.passwordEncoder = passwordEncoder;
-    }
-
-    public JwtService getJwtService() {
-        return jwtService;
-    }
-
-    public void setJwtService(JwtService jwtService) {
-        this.jwtService = jwtService;
+    public AuthService(UsersRepository users, TokenRepository tokens, PasswordEncoder passwords,
+                       Optional<PasswordResetDelivery> delivery) {
+        this.users = users;
+        this.tokens = tokens;
+        this.passwords = passwords;
+        this.delivery = delivery;
     }
 
     public void authenticate() {
@@ -47,9 +51,55 @@ public class AuthService {
         throw new UnsupportedOperationException("AuthService.register() is not implemented: behaviour not specified");
     }
 
-    public void resetPassword() {
-        // TODO(diagram2app): the behaviour of AuthService.resetPassword() is not specified in the diagram.
-        throw new UnsupportedOperationException("AuthService.resetPassword() is not implemented: behaviour not specified");
+    @Transactional
+    public void requestPasswordReset(String email) {
+        if (delivery.isEmpty()) return;
+
+        users.lockAccountByEmail(email.strip().toLowerCase(Locale.ROOT)).ifPresent(user -> {
+            Instant now = Instant.now();
+            byte[] bytes = new byte[32];
+            RANDOM.nextBytes(bytes);
+            String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            tokens.deleteByResetUserIdAndExpirationDateTimeLessThanEqual(user.getId(), now);
+            tokens.save(Token.passwordReset(user, now, now.plus(RESET_LIFETIME), hash(rawToken)));
+            String recipient = user.getAccount().getUsername();
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    try {
+                        delivery.orElseThrow().deliver(recipient, rawToken);
+                    } catch (RuntimeException ex) {
+                        org.slf4j.LoggerFactory.getLogger(AuthService.class).warn("Password reset delivery failed.");
+                    }
+                }
+            });
+        });
+    }
+
+    @Transactional
+    public void resetPassword(String rawToken, String newPassword) {
+        Token token = tokens.findByTokenValueAndResetUserIdIsNotNull(hash(rawToken))
+                .orElseThrow(AuthService::invalidReset);
+        var user = users.lockById(token.getResetUserId()).orElseThrow(AuthService::invalidReset);
+        if (token.isExpired() || !token.isCurrentFor(user)) {
+            throw invalidReset();
+        }
+        user.getAccount().setPasswordHash(passwords.encode(newPassword));
+        user.invalidateCredentials();
+        tokens.deleteByResetUserId(user.getId());
+    }
+
+    private static IllegalArgumentException invalidReset() {
+        return new IllegalArgumentException("This password reset link is invalid or has expired.");
+    }
+
+    private static String hash(String rawToken) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(rawToken.getBytes(StandardCharsets.US_ASCII)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is unavailable", ex);
+        }
     }
 
     public void logout() {

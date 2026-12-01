@@ -22,7 +22,7 @@ public class TokenService {
 
     @Transactional(readOnly = true)
     public List<TokenDto> findAll() {
-        return repository.findAll().stream().map(this::toDto).toList();
+        return repository.findByResetUserIdIsNull().stream().map(this::toDto).toList();
     }
 
     @Transactional(readOnly = true)
@@ -46,7 +46,7 @@ public class TokenService {
     }
 
     private Token load(Long id) {
-        return repository.findById(id).orElseThrow(() -> new NotFoundException("Token " + id + " not found"));
+        return repository.findByIdAndResetUserIdIsNull(id).orElseThrow(() -> new NotFoundException("Token " + id + " not found"));
     }
 
     private Token toEntity(TokenDto dto) {

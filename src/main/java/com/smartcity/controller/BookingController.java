@@ -32,7 +32,7 @@ public class BookingController {
         return service.findAll();
     }
 
-    public record Reservation(@NotNull Long eventId, @NotNull @Positive Integer quantity) {
+    public record Reservation(@NotNull @Positive Long eventId, @NotNull @Positive Integer quantity) {
     }
 
     @GetMapping("/mine")
@@ -45,16 +45,16 @@ public class BookingController {
     }
 
     @PostMapping("/{id}/cancel")
-    public BookingDto cancel(@PathVariable Long id) { return service.cancel(id); }
+    public BookingDto cancel(@PathVariable @Positive Long id) { return service.cancel(id); }
 
     @PostMapping("/{id}/admin-confirm")
-    public BookingDto confirmAsAdmin(@PathVariable Long id) { return service.confirmAsAdmin(id); }
+    public BookingDto confirmAsAdmin(@PathVariable @Positive Long id) { return service.confirmAsAdmin(id); }
 
     @PostMapping("/{id}/admin-cancel")
-    public BookingDto cancelAsAdmin(@PathVariable Long id) { return service.cancelAsAdmin(id); }
+    public BookingDto cancelAsAdmin(@PathVariable @Positive Long id) { return service.cancelAsAdmin(id); }
 
     @GetMapping("/{id}")
-    public BookingDto get(@PathVariable Long id) {
+    public BookingDto get(@PathVariable @Positive Long id) {
         return service.findById(id);
     }
 
@@ -65,13 +65,13 @@ public class BookingController {
     }
 
     @PutMapping("/{id}")
-    public BookingDto update(@PathVariable Long id, @Valid @RequestBody BookingDto dto) {
+    public BookingDto update(@PathVariable @Positive Long id, @Valid @RequestBody BookingDto dto) {
         return service.update(id, dto);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable Long id) {
+    public void delete(@PathVariable @Positive Long id) {
         service.delete(id);
     }
 }

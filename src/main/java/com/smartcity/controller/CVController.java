@@ -1,5 +1,6 @@
 package com.smartcity.controller;
 
+import jakarta.validation.constraints.Positive;
 import com.smartcity.dto.CVDto;
 import com.smartcity.service.CVService;
 import jakarta.validation.Valid;
@@ -48,24 +49,24 @@ public class CVController {
     }
 
     @PutMapping(value = "/mine/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public CVService.SampleCV editMine(@PathVariable Long id, @RequestParam String title,
+    public CVService.SampleCV editMine(@PathVariable @Positive Long id, @RequestParam String title,
                                       @RequestParam(required = false) MultipartFile file) throws IOException {
         return service.editMine(id, title, file != null && !file.isEmpty() ? file : null);
     }
 
     @DeleteMapping("/mine/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteMine(@PathVariable Long id) {
+    public void deleteMine(@PathVariable @Positive Long id) {
         service.deleteMine(id);
     }
 
     @GetMapping("/{id}/file")
-    public ResponseEntity<Resource> file(@PathVariable Long id) {
+    public ResponseEntity<Resource> file(@PathVariable @Positive Long id) {
         return attachment(service.download(id));
     }
 
     @GetMapping("/{id}/review")
-    public ResponseEntity<Resource> review(@PathVariable Long id) {
+    public ResponseEntity<Resource> review(@PathVariable @Positive Long id) {
         return attachment(service.review(id));
     }
 
@@ -79,7 +80,7 @@ public class CVController {
     }
 
     @GetMapping("/{id}")
-    public CVDto get(@PathVariable Long id) {
+    public CVDto get(@PathVariable @Positive Long id) {
         return service.findById(id);
     }
 
@@ -90,13 +91,13 @@ public class CVController {
     }
 
     @PutMapping("/{id}")
-    public CVDto update(@PathVariable Long id, @Valid @RequestBody CVDto dto) {
+    public CVDto update(@PathVariable @Positive Long id, @Valid @RequestBody CVDto dto) {
         return service.update(id, dto);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable Long id) {
+    public void delete(@PathVariable @Positive Long id) {
         service.delete(id);
     }
 }

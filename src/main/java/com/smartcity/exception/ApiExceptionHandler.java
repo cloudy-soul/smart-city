@@ -43,6 +43,17 @@ public class ApiExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Check dates, numbers and status values in the request.");
     }
 
+    @ExceptionHandler({org.springframework.web.method.annotation.HandlerMethodValidationException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
+    ProblemDetail invalidParameter(Exception ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Check request parameters and record IDs.");
+    }
+
+    @ExceptionHandler(java.io.IOException.class)
+    ProblemDetail unavailableFile(java.io.IOException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "Could not process the requested file.");
+    }
+
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ProblemDetail uploadTooLarge(MaxUploadSizeExceededException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.PAYLOAD_TOO_LARGE, "Upload a sample PDF up to 5 MB.");

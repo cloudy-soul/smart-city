@@ -8,6 +8,10 @@ import com.smartcity.exception.NotFoundException;
 import com.smartcity.repository.CVRepository;
 import com.smartcity.repository.EducationalInstitutionRepository;
 import com.smartcity.repository.StudentsRepository;
+import com.smartcity.repository.UsersRepository;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -18,10 +22,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class StudentsService {
 
     private final StudentsRepository repository;
+    private final UsersRepository users;
     private final CVRepository cVRepository;
     private final EducationalInstitutionRepository educationalInstitutionRepository;
 
-    public StudentsService(StudentsRepository repository, CVRepository cVRepository, EducationalInstitutionRepository educationalInstitutionRepository) {
+    public StudentsService(StudentsRepository repository, CVRepository cVRepository, EducationalInstitutionRepository educationalInstitutionRepository, UsersRepository users) {
+        this.users = users;
         this.repository = repository;
         this.cVRepository = cVRepository;
         this.educationalInstitutionRepository = educationalInstitutionRepository;
@@ -49,7 +55,16 @@ public class StudentsService {
     }
 
     public void delete(Long id) {
-        repository.delete(load(id));
+        Students student = load(id);
+        if (users.existsByStudentsId(id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This student record is linked to a user account.");
+        }
+        try {
+            repository.delete(student);
+            repository.flush();
+        } catch (DataIntegrityViolationException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Other records still reference this student.", ex);
+        }
     }
 
     private Students load(Long id) {

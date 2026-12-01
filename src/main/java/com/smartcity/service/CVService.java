@@ -40,6 +40,19 @@ public class CVService {
         this.applications = applications;
         this.resident = resident;
         this.storage = Path.of(directory).toAbsolutePath().normalize();
+        var staticDirectory = new org.springframework.core.io.ClassPathResource("static");
+        try {
+            if (staticDirectory.isFile()) {
+                Path existing = storage;
+                while (!Files.exists(existing)) existing = existing.getParent();
+                Path resolved = existing.toRealPath().resolve(existing.relativize(storage));
+                if (resolved.startsWith(staticDirectory.getFile().toPath().toRealPath())) {
+                    throw new IllegalArgumentException("CV storage must be outside the static resources directory.");
+                }
+            }
+        } catch (IOException ex) {
+            throw new IllegalStateException("Could not validate CV storage configuration.");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -139,8 +152,9 @@ public class CVService {
     }
 
     private Download storedDownload(CV cv) {
-        Resource resource = new FileSystemResource(path(cv.getStoragePath()));
-        if (!resource.isReadable()) {
+        Path file = path(cv.getStoragePath());
+        Resource resource = new FileSystemResource(file);
+        if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS) || !resource.isReadable()) {
             throw new NotFoundException("CV file not found.");
         }
         return new Download(cv.getFileName(), resource);
@@ -177,7 +191,8 @@ public class CVService {
 
     private StoredFile store(MultipartFile file) throws IOException {
         String filename = file.getOriginalFilename();
-        if (file.isEmpty() || file.getSize() > MAX_SIZE || filename == null || filename.length() > 255
+        if (file.isEmpty() || file.getSize() > MAX_SIZE || !"application/pdf".equalsIgnoreCase(file.getContentType())
+                || filename == null || filename.length() > 255
                 || !filename.matches("(?i)[a-z0-9][a-z0-9 ._-]*[.]pdf")) {
             throw new IllegalArgumentException("Provide a PDF up to 5 MB with a simple filename.");
         }
@@ -212,7 +227,7 @@ public class CVService {
                     try {
                         Files.deleteIfExists(target);
                     } catch (IOException ex) {
-                        org.slf4j.LoggerFactory.getLogger(CVService.class).warn("Could not remove CV file", ex);
+                        org.slf4j.LoggerFactory.getLogger(CVService.class).warn("Could not remove an obsolete CV file.");
                     }
                 }
             }

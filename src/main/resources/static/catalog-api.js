@@ -1,8 +1,24 @@
-export async function request(endpoint, method="GET", payload){
+let csrfRequest;
+function csrfToken(){
+  csrfRequest??=fetch("/api/account/csrf",{cache:"no-store"}).then(response=>{
+    if(!response.ok)throw new Error("Could not prepare a secure request. Reload and try again.");
+    return response.json();
+  }).finally(()=>{csrfRequest=null;});
+  return csrfRequest;
+}
+
+export async function request(endpoint, method="GET", payload, options={}){
+  const headers={};
+  if(!["GET","HEAD","OPTIONS"].includes(method)){
+    const csrf=await csrfToken();
+    headers[csrf.headerName]=csrf.token;
+  }
   const multipart=payload instanceof FormData;
+  if(payload&&!multipart)headers["Content-Type"]="application/json";
   const response=await fetch("/api/"+endpoint,{
+    ...options,
     method,
-    headers:payload&&!multipart?{"Content-Type":"application/json"}:{},
+    headers,
     body:multipart?payload:payload?JSON.stringify(payload):undefined
   });
   if(!response.ok){
@@ -31,6 +47,7 @@ export const collections={
   bookings:"bookings",
   applications:"job_applications",
   activity:"audit_history",
+  students:"studentses",
   users:"admin-users"
 };
 const key=(section,id)=>id==null?null:section+"-"+id;
@@ -48,6 +65,11 @@ export function catalogRecord(section,row,records){
   const slot=find("slots",row.slotId);
   const location={city:city?.city,cityRef:city?.id,area:row.address};
   switch(section){
+    case "students": {
+      const institution = find("education",row.educationalInstitutionId);
+      return {...base,name:"Student "+row.studentID,institution:institution?.name ?? row.educationalInstitutionId,
+        institutionRef:institution?.id ?? key("education",row.educationalInstitutionId)};
+    }
     case "users": return {...base,role:row.admin?"Administrator":"User"};
     case "tourism": return {...base,...location,hours:row.openingHours};
     case "education": return {...base,...location,category:row.institutionType,email:row.contactEmail};

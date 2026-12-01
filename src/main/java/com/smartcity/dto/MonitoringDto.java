@@ -1,14 +1,14 @@
 package com.smartcity.dto;
 
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
-import java.util.List;
 
 /** Request/response body for Monitoring. References are ids. */
 public record MonitoringDto(
         Long id,
-        @NotNull String recordType,
-        @NotNull String source,
-        @NotNull String status,
+        @NotNull @Size(max = 255) String recordType,
+        @NotNull @Size(max = 255) String source,
+        @NotNull @Size(max = 255) String status,
         @NotNull Instant timestamp) {
 }

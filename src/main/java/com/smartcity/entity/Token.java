@@ -25,6 +25,9 @@ public class Token {
     @Column(nullable = false)
     private String tokenValue;
 
+    private Long resetUserId;
+    private Integer resetCredentialVersion;
+
     protected Token() {
     }
 
@@ -32,6 +35,21 @@ public class Token {
         this.creationDate = creationDate;
         this.expirationDateTime = expirationDateTime;
         this.tokenValue = tokenValue;
+    }
+
+    public static Token passwordReset(Users user, Instant created, Instant expires, String hash) {
+        Token token = new Token(created, expires, hash);
+        token.resetUserId = user.getId();
+        token.resetCredentialVersion = user.getCredentialVersion();
+        return token;
+    }
+
+    public Long getResetUserId() {
+        return resetUserId;
+    }
+
+    public boolean isCurrentFor(Users user) {
+        return resetCredentialVersion != null && resetCredentialVersion == user.getCredentialVersion();
     }
 
     public Long getId() {
@@ -63,12 +81,11 @@ public class Token {
     }
 
     public boolean isExpired() {
-        // TODO(diagram2app): the behaviour of Token.isExpired() is not specified in the diagram.
-        throw new UnsupportedOperationException("Token.isExpired() is not implemented: behaviour not specified");
+        return expirationDateTime == null || !expirationDateTime.isAfter(Instant.now());
     }
 
     @Override
     public String toString() {
-        return "Token{" + "id=" + getId() + ", " + "creationDate=" + getCreationDate() + ", " + "expirationDateTime=" + getExpirationDateTime() + ", " + "tokenValue=" + getTokenValue() + "}";
+        return "Token{" + "id=" + getId() + ", " + "creationDate=" + getCreationDate() + ", " + "expirationDateTime=" + getExpirationDateTime() + "}";
     }
 }

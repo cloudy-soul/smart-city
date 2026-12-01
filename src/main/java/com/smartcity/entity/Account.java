@@ -28,6 +28,7 @@ public class Account {
         this.username = username;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getPasswordHash() {
         return passwordHash;
     }
@@ -36,12 +37,12 @@ public class Account {
         this.passwordHash = passwordHash;
     }
 
-public String getUsername() {
+    public String getUsername() {
         return this.username;
     }
 
     @Override
     public String toString() {
-        return "Account{" + "username=" + getUsername() + ", " + "passwordHash=" + getPasswordHash() + "}";
+        return "Account{" + "username=" + getUsername() + "}";
     }
 }

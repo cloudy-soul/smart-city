@@ -9,11 +9,11 @@ Follow [the PostgreSQL setup](README.md#run-locally) and open the Spring Boot UR
 | Jobs | View posted requirements and deadlines, and apply using an uploaded CV |
 | Business | View companies and their published announcements |
 | Account | Register or sign in, manage CVs, and see your favourites, reservations, and applications |
-| Administration | Manage catalogue entries and venue slots, make final application decisions, confirm or cancel bookings, grant Admin access, publish news, and view audit history and analytics |
+| Administration | Manage student records, catalogue entries and venue slots, make final application decisions, confirm or cancel bookings, grant Admin access, publish news, and view audit history and analytics |
 
 Record lists offer 15 or 30 rows per page. Search and filters apply before pagination. The page-size selection is remembered for each list in the current tab.
 
-A PostgreSQL-backed account is required for personal workflows. Select **Student account** during registration if you want to manage CVs and apply. An application keeps its original PDF. See the setup guide for granting Admin access to a registered account.
+A PostgreSQL-backed account is required for personal workflows. Select **Student account** during registration if you want to manage CVs and apply. An application keeps its original PDF. See the setup guide for provisioning the first administrator through PostgreSQL.
 
 Open **Account → Profile** to edit your contact details, turn student status on or off, or change your password. Changing your email or password requires your current password and signs out other sessions. Turning off student status keeps your CVs and applications and pauses CV access and new applications until you turn it back on.
 

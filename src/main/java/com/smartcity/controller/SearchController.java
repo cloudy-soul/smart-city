@@ -1,6 +1,7 @@
 package com.smartcity.controller;
 
 import com.smartcity.search.SearchService;
+import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -15,7 +16,7 @@ public class SearchController {
     }
 
     @GetMapping("/api/search")
-    public List<SearchService.Match> search(@ModelAttribute SearchService.Filters filters) {
+    public List<SearchService.Match> search(@Valid @ModelAttribute SearchService.Filters filters) {
         return search.search(filters);
     }
 }

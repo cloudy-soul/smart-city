@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smartcity.service.PasswordResetDelivery;
 import jakarta.servlet.http.Cookie;
 import java.util.Map;
 import java.nio.charset.StandardCharsets;
@@ -15,12 +16,17 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import com.smartcity.config.LegacyWorkflowTestConfig;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,10 +35,15 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import org.springframework.test.web.servlet.MvcResult;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(LegacyWorkflowTestConfig.class)
 @EnabledIfEnvironmentVariable(named = "SMARTCITY_TEST_DATABASE_URL", matches = "jdbc:postgresql:.+")
 class PostgresWorkflowTest {
 
@@ -47,7 +58,6 @@ class PostgresWorkflowTest {
         properties.add("spring.datasource.password", () -> System.getenv().getOrDefault("SMARTCITY_TEST_DB_PASSWORD", ""));
         properties.add("spring.datasource.hikari.connection-init-sql", () -> "SET search_path TO " + SCHEMA);
         properties.add("spring.flyway.locations", () -> "classpath:db/migration,classpath:db/fixtures");
-        properties.add("ATLAS_ADMIN_BOOTSTRAP_TOKEN", () -> "integration-only-bootstrap-token-long");
         properties.add("spring.flyway.enabled", () -> true);
         properties.add("spring.flyway.schemas", () -> SCHEMA);
         properties.add("spring.flyway.default-schema", () -> SCHEMA);
@@ -62,10 +72,32 @@ class PostgresWorkflowTest {
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
     @Autowired Flyway flyway;
+    @Autowired WebApplicationContext web;
+    @Autowired ResetInbox resetInbox;
+
+    @TestConfiguration
+    static class ResetTestConfiguration {
+        @Bean ResetInbox passwordResetDelivery() {
+            return new ResetInbox();
+        }
+    }
+
+    static class ResetInbox implements PasswordResetDelivery {
+        private final Map<String, String> messages = new ConcurrentHashMap<>();
+
+        @Override
+        public void deliver(String email, String token) {
+            messages.put(email, token);
+        }
+
+        String take(String email) {
+            return messages.remove(email);
+        }
+    }
 
     @Test
     void migrationsStartAndSeedIsRepeatable() throws Exception {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("12");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("13");
         flyway.migrate();
         assertThat(jdbc.queryForObject("select count(*) from " + SCHEMA + ".userses where user_code = ?",
                 Long.class, "casablanca-demo-resident")).isEqualTo(1);
@@ -233,7 +265,7 @@ class PostgresWorkflowTest {
         String review = "/api/cvs/" + cv + "/review";
         mvc.perform(get(review).session(resident(true))).andExpect(status().isForbidden());
         var reviewer = resident(true);
-        Long reviewerId = (Long) reviewer.getAttribute(com.smartcity.service.CurrentResident.SESSION_USER);
+        Long reviewerId = principal(reviewer).id();
         Long adminId = jdbc.queryForObject("insert into admins(adminid, authorization_level) values (?,1) returning id",
                 Long.class, reviewerId);
         jdbc.update("update userses set admin_id = ? where id = ?", adminId, reviewerId);
@@ -438,6 +470,100 @@ class PostgresWorkflowTest {
     }
 
     @Test
+    void resetIsPrivateExpiresAndCanOnlyBeUsedOnce() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        String unknown = UUID.randomUUID() + "@example.test";
+        String original = "original password";
+        String replacement = "replacement password";
+        var account = mvc.perform(post("/api/account/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("name", "Reset fixture", "email", email, "password", original))))
+                .andExpect(status().isCreated()).andReturn();
+        var oldSession = (MockHttpSession) account.getRequest().getSession(false);
+        Long user = principal(oldSession).id();
+
+        String receipt = resetRequest(email);
+        assertThat(resetRequest(unknown)).isEqualTo(receipt);
+        assertThat(resetInbox.take(unknown)).isNull();
+        String expired = resetInbox.take(email);
+        assertThat(expired).isNotNull();
+        assertThat(receipt.contains(expired)).isFalse();
+
+        var stored = jdbc.queryForMap("select id, token_value from tokens where reset_user_id = ?", user);
+        String hash = (String) stored.get("token_value");
+        assertThat(hash.matches("[a-f0-9]{64}") && !hash.equals(expired)).isTrue();
+        mvc.perform(get("/api/tokens/" + stored.get("id"))).andExpect(status().isNotFound());
+        jdbc.update("update tokens set creation_date = now() - interval '2 hours', "
+                + "expiration_date_time = now() - interval '1 hour' where reset_user_id = ?", user);
+        mvc.perform(resetConfirmation(expired, replacement)).andExpect(status().isBadRequest());
+
+        resetRequest(email);
+        String valid = resetInbox.take(email);
+        resetRequest(email);
+        String outstanding = resetInbox.take(email);
+        mvc.perform(resetConfirmation(valid, "short")).andExpect(status().isBadRequest());
+        mvc.perform(resetConfirmation(valid, replacement)).andExpect(status().isNoContent());
+        mvc.perform(resetConfirmation(valid, replacement)).andExpect(status().isBadRequest());
+        mvc.perform(resetConfirmation(outstanding, replacement)).andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("select count(*) from tokens where reset_user_id = ?", Long.class, user)).isZero();
+        mvc.perform(get("/api/account").session(oldSession)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/account/signin").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("email", email, "password", original)))).andExpect(status().isUnauthorized());
+        var signedIn = mvc.perform(post("/api/account/signin").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("email", email, "password", replacement))))
+                .andExpect(status().isOk()).andReturn();
+
+        resetRequest(email);
+        String stale = resetInbox.take(email);
+        mvc.perform(put("/api/account/password").session((MockHttpSession) signedIn.getRequest().getSession(false))
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
+                                Map.of("currentPassword", replacement, "newPassword", "signed-in password change"))))
+                .andExpect(status().isOk());
+        mvc.perform(resetConfirmation(stale, replacement)).andExpect(status().isBadRequest());
+    }
+
+    private String resetRequest(String email) throws Exception {
+        return mvc.perform(post("/api/account/password-reset").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", email))))
+                .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+    }
+
+    private org.springframework.test.web.servlet.RequestBuilder resetConfirmation(String token, String password) throws Exception {
+        return post("/api/account/password-reset/confirm").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("token", token, "newPassword", password)));
+    }
+
+    @Test
+    void studentRecordsPersistAcrossReadsAndRejectLinkedDeletion() throws Exception {
+        long cv = jdbc.queryForObject("""
+                insert into cvs(title, description, last_update, file_type, storage_server, storage_path, file_name, file_extension)
+                values ('Admin fixture', '', now(), 'application/pdf', 'local', 'admin.pdf', 'admin.pdf', 'pdf')
+                returning id
+                """, Long.class);
+        long institution = idOf(mvc.perform(get("/api/educational_institutions")).andReturn(), true);
+        String url = "/api/studentses";
+        mvc.perform(post(url).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"studentID\":-1}")).andExpect(status().isBadRequest());
+        long id = idOf(mvc.perform(post(url).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("studentID", 930001, "CVId", cv,
+                                "cvsIds", List.of(cv), "educationalInstitutionId", institution))))
+                .andExpect(status().isCreated()).andReturn(), false);
+        mvc.perform(get(url)).andExpect(jsonPath("$[?(@.studentID == 930001)].id").value(org.hamcrest.Matchers.hasItem((int) id)));
+        mvc.perform(get(url + "/" + id)).andExpect(jsonPath("$.educationalInstitutionId").value(institution));
+        mvc.perform(put(url + "/" + id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"studentID\":930002}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(url + "/" + id)).andExpect(jsonPath("$.studentID").value(930002))
+                .andExpect(jsonPath("$.CVId").value(cv)).andExpect(jsonPath("$.cvsIds[0]").value(cv));
+        mvc.perform(delete(url + "/" + id)).andExpect(status().isNoContent());
+        mvc.perform(get(url + "/" + id)).andExpect(status().isNotFound());
+        Long linked = jdbc.queryForObject("select students_id from userses where user_code = ?",
+                Long.class, "casablanca-demo-student");
+        mvc.perform(delete(url + "/" + linked)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("This student record is linked to a user account."));
+        mvc.perform(get(url + "/" + linked)).andExpect(status().isOk());
+    }
+
+    @Test
     void auditHistorySupportsBoundedNonoverlappingPages() throws Exception {
         var complete = json.readTree(mvc.perform(get("/api/audit_history").param("limit", "4"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
@@ -471,18 +597,12 @@ class PostgresWorkflowTest {
     }
 
     @Test
-    void firstAdminSetupAndRoleGrantsRequireAnAuthenticatedAuthorisedAccount() throws Exception {
+    void roleGrantsRequireAnAuthorisedAccount() throws Exception {
         MockHttpSession first = registerAccount();
         MockHttpSession second = registerAccount();
         mvc.perform(get("/api/admin-users").session(second)).andExpect(status().isForbidden());
-        mvc.perform(post("/api/account/bootstrap-admin").session(first).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"token\":\"incorrect\"}")).andExpect(status().isForbidden());
-        mvc.perform(post("/api/account/bootstrap-admin").session(first).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"token\":\"integration-only-bootstrap-token-long\"}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.admin").value(true));
-        mvc.perform(post("/api/account/bootstrap-admin").session(second).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"token\":\"integration-only-bootstrap-token-long\"}")).andExpect(status().isConflict());
-        Object target = second.getAttribute(com.smartcity.service.CurrentResident.SESSION_USER);
+        provisionAdmin(first);
+        Long target = principal(second).id();
         mvc.perform(post("/api/admin-users/" + target + "/grant").session(second)).andExpect(status().isForbidden());
         mvc.perform(post("/api/admin-users/" + target + "/grant").session(first))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.admin").value(true));
@@ -505,6 +625,144 @@ class PostgresWorkflowTest {
         mvc.perform(post(path + "/admin-confirm").session(second)).andExpect(status().isConflict());
     }
 
+    @Test
+    void productionChainProtectsCatalogueWritesPrivateFilesAndAdminApis() throws Exception {
+        MockMvc secure = MockMvcBuilders.webAppContextSetup(web).apply(springSecurity()).build();
+        secure.perform(get("/api/cities").secure(true)).andExpect(status().isOk())
+                .andExpect(header().exists("Strict-Transport-Security"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Content-Security-Policy", org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("https://tile.openstreetmap.org"),
+                        org.hamcrest.Matchers.containsString("https://tiles.openfreemap.org"))));
+        secure.perform(get("/api/search").param("q", "Basketball")).andExpect(status().isOk());
+        secure.perform(get("/assets/leaflet/leaflet.js")).andExpect(status().isOk());
+        secure.perform(get("/.env")).andExpect(status().isUnauthorized());
+        secure.perform(get("/assets/private-cv.pdf")).andExpect(status().isUnauthorized());
+        secure.perform(get("/backup.sql")).andExpect(status().isUnauthorized());
+        secure.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
+        secure.perform(get("/api/cvs/mine")).andExpect(status().isUnauthorized());
+        secure.perform(get("/api/atlas-visits/report")).andExpect(status().isUnauthorized());
+        secure.perform(post("/api/account/register").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+
+        String email = UUID.randomUUID() + "@example.test";
+        String original = "original secured password";
+        var first = securedStudent(secure, email, original);
+        var second = securedStudent(secure, UUID.randomUUID() + "@example.test", original);
+        assertThat(jdbc.queryForObject("select password_hash from userses where id = ?", String.class, principal(first).id()))
+                .startsWith("{pbkdf2}");
+        secure.perform(get("/api/account").session(first)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(email)).andExpect(jsonPath("$.passwordHash").doesNotExist());
+        secure.perform(get("/api/studentses").session(first)).andExpect(status().isForbidden());
+        secure.perform(post("/api/business_news").session(first).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+        secure.perform(post("/api/account/bootstrap-admin").session(first).with(csrf()))
+                .andExpect(status().isForbidden());
+        secure.perform(post("/api/account/signout").session(first)).andExpect(status().isForbidden());
+
+        byte[] pdf = "%PDF-1.4\n".getBytes(StandardCharsets.US_ASCII);
+        for (var bad : List.of(new MockMultipartFile("file", "../bad.pdf", "application/pdf", pdf),
+                new MockMultipartFile("file", "fake.pdf", "application/pdf", "fake".getBytes(StandardCharsets.US_ASCII)),
+                new MockMultipartFile("file", "bad.pdf", "text/html", pdf),
+                new MockMultipartFile("file", "large.pdf", "application/pdf", new byte[5 * 1024 * 1024 + 1]))) {
+            secure.perform(multipart("/api/cvs/upload").file(bad).param("title", "Sample")
+                    .session(first).with(csrf())).andExpect(status().isBadRequest());
+        }
+        long cv = idOf(secure.perform(multipart("/api/cvs/upload")
+                        .file(new MockMultipartFile("file", "private.pdf", "application/pdf", pdf))
+                        .param("title", "<b>plain text</b>").session(first).with(csrf()))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.storagePath").doesNotExist()).andReturn(), false);
+        secure.perform(get("/api/cvs/" + cv + "/file").session(first)).andExpect(status().isOk())
+                .andExpect(content().bytes(pdf));
+        secure.perform(get("/api/cvs/" + cv + "/file").session(second)).andExpect(status().isNotFound());
+        secure.perform(delete("/api/cvs/mine/" + cv).session(second).with(csrf())).andExpect(status().isNotFound());
+        secure.perform(get("/api/cvs/mine").session(second)).andExpect(content().json("[]"));
+        secure.perform(get("/api/job_applications").session(second)).andExpect(status().isForbidden());
+        long event = idOf(secure.perform(get("/api/sport_events")).andExpect(status().isOk()).andReturn(), true);
+        long booking = idOf(secure.perform(post("/api/bookings/reservations").session(first).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("eventId", event, "quantity", 1))))
+                .andExpect(status().isCreated()).andReturn(), false);
+        secure.perform(get("/api/bookings/mine").session(first)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(booking));
+        secure.perform(get("/api/bookings/mine").session(second)).andExpect(status().isOk())
+                .andExpect(content().json("[]"));
+        secure.perform(post("/api/bookings/" + booking + "/cancel").session(second).with(csrf()))
+                .andExpect(status().isNotFound());
+        secure.perform(post("/api/bookings/" + booking + "/cancel").session(first).with(csrf()))
+                .andExpect(status().isOk());
+
+        provisionAdmin(first);
+        secure.perform(get("/api/studentses").session(first)).andExpect(status().isOk());
+        secure.perform(get("/api/atlas-visits/report").session(first)).andExpect(status().isOk());
+        secure.perform(get("/api/tokens").session(first)).andExpect(status().isForbidden());
+        secure.perform(get("/api/online_sessions").session(first)).andExpect(status().isForbidden());
+        secure.perform(post("/api/tourism_places").session(first).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("name", "x".repeat(256)))))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("name")));
+        secure.perform(get("/api/cvs/-1/file").session(first)).andExpect(status().isBadRequest());
+
+        secure.perform(post("/api/account/password-reset").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", email))))
+                .andExpect(status().isAccepted());
+        String token = resetInbox.take(email);
+        assertThat(token).isNotNull();
+        secure.perform(resetConfirmation(token, "changed securely")).andExpect(status().isForbidden());
+        secure.perform(post("/api/account/password-reset/confirm").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("token", token, "newPassword", "changed securely"))))
+                .andExpect(status().isNoContent());
+        secure.perform(get("/api/account").session(first)).andExpect(status().isUnauthorized());
+        secure.perform(post("/api/account/signin").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", email, "password", "changed securely"))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void resetRequestsUseSameRateLimitAndReceiptForKnownAndUnknownAccounts() throws Exception {
+        MockMvc secure = MockMvcBuilders.webAppContextSetup(web).apply(springSecurity()).build();
+        String email = UUID.randomUUID() + "@example.test";
+        securedStudent(secure, email, "test secured password");
+        String receipt = null;
+        for (int i = 0; i < 6; i++) {
+            String body = json.writeValueAsString(Map.of("email", i == 0 ? email : "unknown@example.test"));
+            var response = secure.perform(post("/api/account/password-reset").with(csrf())
+                            .with(request -> { request.setRemoteAddr("192.0.2.10"); return request; })
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+            if (receipt == null) receipt = response;
+            assertThat(response).isEqualTo(receipt);
+        }
+        secure.perform(post("/api/account/password-reset").with(csrf())
+                        .with(request -> { request.setRemoteAddr("192.0.2.10"); return request; })
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("email", email))))
+                .andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"));
+        assertThat(resetInbox.take(email)).isNotNull();
+    }
+
+    private MockHttpSession securedStudent(MockMvc secure, String email, String password) throws Exception {
+        var csrfResponse = secure.perform(get("/api/account/csrf")).andExpect(status().isOk()).andReturn();
+        var session = (MockHttpSession) csrfResponse.getRequest().getSession(false);
+        var fields = json.readTree(csrfResponse.getResponse().getContentAsByteArray());
+        var created = secure.perform(post("/api/account/register").session(session)
+                        .header(fields.get("headerName").asText(), fields.get("token").asText())
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
+                                Map.of("name", "Security fixture", "email", email, "password", password, "student", true))))
+                .andExpect(status().isCreated()).andReturn();
+        return (MockHttpSession) created.getRequest().getSession(false);
+    }
+
+    private com.smartcity.security.AccountPrincipal principal(MockHttpSession session) {
+        var context = (org.springframework.security.core.context.SecurityContext) session.getAttribute(
+                org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        return (com.smartcity.security.AccountPrincipal) context.getAuthentication().getPrincipal();
+    }
+
+    private void provisionAdmin(MockHttpSession session) {
+        Long user = principal(session).id();
+        Long admin = jdbc.queryForObject("insert into admins(adminid, authorization_level) values (?,1) returning id",
+                Long.class, user);
+        jdbc.update("update userses set admin_id = ? where id = ?", admin, user);
+    }
+
     private MockHttpSession registerAccount() throws Exception {
         var result = mvc.perform(post("/api/account/register").contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -517,7 +775,11 @@ class PostgresWorkflowTest {
         Long id = jdbc.queryForObject("select id from userses where user_code = ?", Long.class,
                 second ? "casablanca-demo-student" : "casablanca-demo-resident");
         var session = new MockHttpSession();
-        session.setAttribute(com.smartcity.service.CurrentResident.SESSION_USER, id);
+        var context = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+        var principal = new com.smartcity.security.AccountPrincipal(id, 0);
+        context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+                .authenticated(principal, null, List.of()));
+        session.setAttribute(org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
         return session;
     }
 

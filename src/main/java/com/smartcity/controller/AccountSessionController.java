@@ -6,6 +6,12 @@ import com.smartcity.entity.Users;
 import com.smartcity.repository.StudentsRepository;
 import com.smartcity.repository.UsersRepository;
 import com.smartcity.service.CurrentResident;
+import com.smartcity.security.PasswordEncoder;
+import com.smartcity.security.AccountPrincipal;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfToken;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -13,13 +19,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Past;
 import java.time.LocalDate;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
-import java.util.Base64;
 import java.util.Locale;
 import java.util.UUID;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.PBEKeySpec;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,10 @@ public class AccountSessionController {
     public record PasswordChange(@NotBlank @Size(max = 128) String currentPassword,
                                  @NotBlank @Size(min = 12, max = 128) String newPassword) {}
 
+    private final PasswordEncoder passwords;
+    private final String dummyPasswordHash;
+    private final HttpServletResponse response;
+    private final HttpSessionSecurityContextRepository contexts;
     private final CurrentResident resident;
     private final UsersRepository users;
     private final StudentsRepository students;
@@ -54,13 +59,26 @@ public class AccountSessionController {
     private final jakarta.persistence.EntityManager entityManager;
 
     public AccountSessionController(CurrentResident resident, UsersRepository users, StudentsRepository students,
-                                    HttpServletRequest request, JdbcTemplate jdbc, jakarta.persistence.EntityManager entityManager) {
+                                    HttpServletRequest request, JdbcTemplate jdbc, jakarta.persistence.EntityManager entityManager,
+                                    PasswordEncoder passwords, HttpServletResponse response,
+                                    HttpSessionSecurityContextRepository contexts) {
+        this.passwords = passwords;
+        this.dummyPasswordHash = passwords.encode(UUID.randomUUID().toString());
+        this.response = response;
+        this.contexts = contexts;
         this.resident = resident;
         this.users = users;
         this.students = students;
         this.request = request;
         this.jdbc = jdbc;
         this.entityManager = entityManager;
+    }
+
+    public record Csrf(String headerName, String token) {}
+
+    @GetMapping("/csrf")
+    public Csrf csrf(CsrfToken token) {
+        return new Csrf(token.getHeaderName(), token.getToken());
     }
 
     @GetMapping
@@ -73,7 +91,7 @@ public class AccountSessionController {
         String email = body.email().strip().toLowerCase(Locale.ROOT);
         String token = UUID.randomUUID().toString();
         Users user = new Users(body.name().strip(), "", email, "", "", "", "", "", "", null, "", "", token,
-                new Account(email, encode(body.password())));
+                new Account(email, passwords.encode(body.password())));
         setStudent(user, body.student());
         return session(users.saveAndFlush(user));
     }
@@ -82,7 +100,8 @@ public class AccountSessionController {
     public Profile signin(@Valid @RequestBody Credentials body) {
         Users user = users.findFirstByAccountUsername(body.email().strip().toLowerCase(Locale.ROOT)).orElse(null);
         String hash = user == null ? null : user.getAccount().getPasswordHash();
-        if (hash == null || !matches(body.password(), hash)) {
+        boolean verified = passwords.matches(body.password(), hash == null ? dummyPasswordHash : hash);
+        if (hash == null || !verified) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Email or password is incorrect.");
         }
         return session(user);
@@ -122,7 +141,7 @@ public class AccountSessionController {
     public Profile changePassword(@Valid @RequestBody PasswordChange body) {
         Users user = lockAccount();
         requirePassword(user, body.currentPassword());
-        user.getAccount().setPasswordHash(encode(body.newPassword()));
+        user.getAccount().setPasswordHash(passwords.encode(body.newPassword()));
         user.invalidateCredentials();
         users.flush();
         return session(user);
@@ -142,7 +161,7 @@ public class AccountSessionController {
 
     private void requirePassword(Users user, String supplied) {
         if (supplied == null || user.getAccount() == null || user.getAccount().getPasswordHash() == null
-                || !matches(supplied, user.getAccount().getPasswordHash())) {
+                || !passwords.matches(supplied, user.getAccount().getPasswordHash())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "The current password is incorrect.");
         }
     }
@@ -159,25 +178,21 @@ public class AccountSessionController {
         return value == null ? "" : value.strip();
     }
 
-    private String encode(String password) {
-        byte[] salt = new byte[16];
-        new SecureRandom().nextBytes(salt);
-        return Base64.getEncoder().encodeToString(salt) + "$" + Base64.getEncoder().encodeToString(derive(password, salt));
-    }
-
     @PostMapping("/signout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void signout() {
         var session = request.getSession(false);
         if (session != null) session.invalidate();
+        SecurityContextHolder.clearContext();
     }
 
     private Profile session(Users user) {
-        var old = request.getSession(false);
-        if (old != null) old.invalidate();
-        var session = request.getSession(true);
-        session.setAttribute(CurrentResident.SESSION_USER, user.getId());
-        session.setAttribute(CurrentResident.SESSION_CREDENTIAL_VERSION, user.getCredentialVersion());
+        var oldSession = request.getSession(false);
+        if (oldSession != null) oldSession.invalidate();
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(AccountPrincipal.authentication(user));
+        SecurityContextHolder.setContext(context);
+        contexts.saveContext(context, request, response);
         return profile(user);
     }
 
@@ -187,25 +202,4 @@ public class AccountSessionController {
                 user.getCity(), user.getRegion(), user.getAddress(), user.getNationality(), user.getBirthday(), user.getZipcode());
     }
 
-    private boolean matches(String password, String hash) {
-        var fields = hash.split("\\$", -1);
-        if (fields.length != 2) return false;
-        try {
-            return MessageDigest.isEqual(Base64.getDecoder().decode(fields[1]),
-                    derive(password, Base64.getDecoder().decode(fields[0])));
-        } catch (IllegalArgumentException ex) {
-            return false;
-        }
-    }
-
-    private byte[] derive(String password, byte[] salt) {
-        var spec = new PBEKeySpec(password.toCharArray(), salt, 600000, 256);
-        try {
-            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
-        } catch (java.security.GeneralSecurityException ex) {
-            throw new IllegalStateException("Password hashing unavailable", ex);
-        } finally {
-            spec.clearPassword();
-        }
-    }
 }

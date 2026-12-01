@@ -23,10 +23,8 @@ export async function recordNavigation(page){
     collection??=fetch("/api/atlas-visits/collection",{credentials:"omit",referrerPolicy:"no-referrer"})
       .then(response=>response.ok?response.json():{enabled:false}).catch(()=>({enabled:false}));
     if(!(await collection).enabled||controller.signal.aborted||!preferences()?.analytics)return;
-    await fetch("/api/atlas-visits",{
-      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({page:page.toUpperCase()}),
-      signal:controller.signal,referrerPolicy:"no-referrer"
-    });
+    await request("atlas-visits","POST",{page:page.toUpperCase()},
+      {signal:controller.signal,referrerPolicy:"no-referrer"});
   }catch{
     // Optional counting must never interrupt navigation.
   }finally{

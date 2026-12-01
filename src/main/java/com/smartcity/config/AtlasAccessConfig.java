@@ -1,68 +1,93 @@
 package com.smartcity.config;
 
-import com.smartcity.service.CurrentResident;
-import jakarta.servlet.http.HttpServletRequest;
+import com.smartcity.repository.UsersRepository;
+import com.smartcity.security.AccountSessionFilter;
+import com.smartcity.security.RateLimitFilter;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
-import java.net.URI;
-import java.util.Set;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.servlet.HandlerInterceptor;
-import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
-import org.springframework.web.util.UrlPathHelper;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 
 @Configuration
-public class AtlasAccessConfig implements WebMvcConfigurer {
+public class AtlasAccessConfig {
+    private static final String[] CATALOGUE = Stream.of("cities", "tourism_places", "educational_institutions",
+            "venues", "venue_slots", "sport_events", "jobs", "companies", "places")
+            .flatMap(resource -> Stream.of("/api/" + resource, "/api/" + resource + "/{id}"))
+            .toArray(String[]::new);
+    private static final String[] STATIC = {"/", "/index.html", "/city.html", "/tourism.html", "/education.html",
+            "/sports.html", "/jobs.html", "/business.html", "/search.html", "/account.html", "/admin.html",
+            "/privacy.html", "/terms.html", "/atlas.css", "/app.js", "/pagination.js", "/catalog-api.js",
+            "/atlas-analytics.js", "/admin-data.js", "/cookie-banner.js", "/live-places.js",
+            "/artwork.js", "/data.js", "/ui.js", "/assets/borders.js", "/assets/cities.js",
+            "/assets/casablanca-boundary.js", "/assets/vector-tile/decoder.js", "/assets/leaflet/leaflet.js",
+            "/assets/leaflet/leaflet.css"};
 
-    private static final Set<String> PUBLIC = Set.of("cities","tourism_places","educational_institutions",
-            "venues","venue_slots","sport_events","jobs","companies","business_news","places","search");
-    private final CurrentResident resident;
-    private final boolean enabled;
-
-    public AtlasAccessConfig(CurrentResident resident, @Value("${app.access.enabled:true}") boolean enabled) {
-        this.resident = resident;
-        this.enabled = enabled;
+    @Bean
+    HttpSessionSecurityContextRepository securityContextRepository() {
+        return new HttpSessionSecurityContextRepository();
     }
 
-    private boolean sameOrigin(HttpServletRequest request) {
-        if ("cross-site".equals(request.getHeader("Sec-Fetch-Site"))) return false;
-        String header = request.getHeader("Origin");
-        if (header == null) return true;
-        try {
-            URI origin = URI.create(header);
-            String scheme = origin.getScheme();
-            int port = origin.getPort() < 0 ? ("https".equals(scheme) ? 443 : 80) : origin.getPort();
-            return request.getScheme().equalsIgnoreCase(scheme)
-                    && request.getServerName().equalsIgnoreCase(origin.getHost())
-                    && request.getServerPort() == port;
-        } catch (IllegalArgumentException ex) {
-            return false;
-        }
+    @Bean
+    SecurityFilterChain atlasSecurity(HttpSecurity http, UsersRepository users,
+                                      HttpSessionSecurityContextRepository contexts,
+                                      @Value("${app.security.rate-limit.window:1m}") Duration window,
+                                      @Value("${app.security.rate-limit.signin:12}") int signin,
+                                      @Value("${app.security.rate-limit.register:6}") int register,
+                                      @Value("${app.security.rate-limit.reset:6}") int reset,
+                                      @Value("${app.security.rate-limit.sensitive:60}") int sensitive)
+            throws Exception {
+        http.securityContext(context -> context.securityContextRepository(contexts))
+                .requestCache(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((req, res, ex) -> problem(res, 401, "Sign in to continue."))
+                        .accessDeniedHandler((req, res, ex) -> problem(res, 403, "Access denied or invalid CSRF token.")))
+                .headers(headers -> headers
+                        .contentSecurityPolicy(csp -> csp.policyDirectives(
+                                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                + "img-src 'self' data: https://tile.openstreetmap.org; "
+                                + "connect-src 'self' https://tiles.openfreemap.org; "
+                                + "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"))
+                        .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)))
+                .addFilterAfter(new AccountSessionFilter(users), SecurityContextHolderFilter.class)
+                .addFilterBefore(new RateLimitFilter(window, signin, register, reset, sensitive), AuthorizationFilter.class)
+                .authorizeHttpRequests(auth -> {
+                    auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
+                    for (var method : Arrays.asList(HttpMethod.GET, HttpMethod.HEAD)) {
+                        auth.requestMatchers(method, STATIC).permitAll()
+                                .requestMatchers(method, CATALOGUE).permitAll()
+                                .requestMatchers(method, "/api/search", "/api/business_news",
+                                        "/api/atlas-visits/collection", "/api/account/csrf").permitAll();
+                    }
+                    auth.requestMatchers(HttpMethod.POST, "/api/account/signin", "/api/account/register",
+                                    "/api/account/password-reset", "/api/account/password-reset/confirm", "/api/atlas-visits").permitAll()
+                            .requestMatchers("/api/account/bootstrap-admin", "/api/tokens/**", "/api/online_sessions/**").denyAll()
+                            .requestMatchers("/api/account", "/api/account/password", "/api/account/signout",
+                                    "/api/favourites/**", "/api/cvs/mine/**", "/api/cvs/upload", "/api/cvs/{id}/file",
+                                    "/api/bookings/mine", "/api/bookings/reservations", "/api/bookings/{id}/cancel",
+                                    "/api/job_applications/mine", "/api/job_applications/submissions").authenticated()
+                            .requestMatchers("/api/**").hasRole("ADMIN")
+                            .anyRequest().denyAll();
+                });
+        return http.build();
     }
 
-    @Override
-    public void addInterceptors(InterceptorRegistry registry) {
-        if (!enabled) return;
-        registry.addInterceptor(new HandlerInterceptor() {
-            @Override
-            public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-                String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
-                boolean read = Set.of("GET","HEAD","OPTIONS").contains(request.getMethod());
-                if (!read && !sameOrigin(request)) {
-                    throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-                }
-                if (path.startsWith("/api/account") || path.equals("/api/atlas-visits")
-                        || path.equals("/api/atlas-visits/collection")) return true;
-                String resource = path.substring(5).split("/", 2)[0];
-                if (read && PUBLIC.contains(resource) && (!resource.equals("business_news") || path.equals("/api/business_news"))) return true;
-                var user = resident.require();
-                if (path.matches("/api/(favourites(/.*)?|cvs/(mine(/\\d+)?|upload|\\d+/file)|bookings/(mine|reservations|\\d+/cancel)|job_applications/(mine|submissions))")) return true;
-                if (user.getAdmin() == null) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator access required.");
-                return true;
-            }
-        }).addPathPatterns("/api/**");
+    private static void problem(HttpServletResponse response, int status, String detail) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/problem+json");
+        response.getWriter().write("{\"status\":" + status + ",\"detail\":\"" + detail + "\"}");
     }
 }

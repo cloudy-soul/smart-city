@@ -18,3 +18,17 @@ db.sqlite3
 .vscode/
 *.iml
 .DS_Store
+
+# local configuration, credentials and private data
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.dump
+*.bak
+*.backup
+cvs/
+backups/

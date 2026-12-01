@@ -1,5 +1,6 @@
 package com.smartcity.controller;
 
+import jakarta.validation.constraints.Positive;
 import com.smartcity.dto.JobApplicationDto;
 import com.smartcity.service.JobApplicationService;
 import com.smartcity.enums.ApplicationStatus;
@@ -34,7 +35,7 @@ public class JobApplicationController {
         return service.findAll();
     }
 
-    public record Submission(@NotNull Long jobId, @NotNull Long cvId, @Size(max = 2000) String coverNote) {
+    public record Submission(@NotNull @Positive Long jobId, @NotNull @Positive Long cvId, @Size(max = 2000) String coverNote) {
     }
 
     public record StatusChange(@NotNull ApplicationStatus status) {
@@ -50,12 +51,12 @@ public class JobApplicationController {
     }
 
     @PatchMapping("/{id}/status")
-    public JobApplicationDto status(@PathVariable Long id, @Valid @RequestBody StatusChange change) {
+    public JobApplicationDto status(@PathVariable @Positive Long id, @Valid @RequestBody StatusChange change) {
         return service.updateStatus(id, change.status());
     }
 
     @GetMapping("/{id}")
-    public JobApplicationDto get(@PathVariable Long id) {
+    public JobApplicationDto get(@PathVariable @Positive Long id) {
         return service.findById(id);
     }
 
@@ -66,13 +67,13 @@ public class JobApplicationController {
     }
 
     @PutMapping("/{id}")
-    public JobApplicationDto update(@PathVariable Long id, @Valid @RequestBody JobApplicationDto dto) {
+    public JobApplicationDto update(@PathVariable @Positive Long id, @Valid @RequestBody JobApplicationDto dto) {
         return service.update(id, dto);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable Long id) {
+    public void delete(@PathVariable @Positive Long id) {
         service.delete(id);
     }
 }

@@ -2,7 +2,7 @@ package com.smartcity.entity;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import org.junit.jupiter.api.Disabled;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
 class TokenTest {
@@ -30,10 +30,13 @@ class TokenTest {
         assertEquals("other", o.getTokenValue());
     }
 
-    @Disabled("Token.isExpired() behaviour is not specified in the diagram")
     @Test
-    void isExpired0_behaviourNotSpecified() {
-        // TODO(diagram2app): specify the expected behaviour, implement it, then enable this test.
-        fail("not specified");
+    void expiryIsInclusiveAndRequiresAnExpirationDate() {
+        Token token = sample();
+        assertTrue(token.isExpired());
+        token.setExpirationDateTime(Instant.now());
+        assertTrue(token.isExpired());
+        token.setExpirationDateTime(Instant.now().plusSeconds(60));
+        assertFalse(token.isExpired());
     }
 }

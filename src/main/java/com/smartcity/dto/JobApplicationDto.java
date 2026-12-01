@@ -1,5 +1,7 @@
 package com.smartcity.dto;
 
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import com.smartcity.enums.ApplicationStatus;
@@ -8,10 +10,10 @@ import com.smartcity.enums.ApplicationStatus;
 public record JobApplicationDto(
         Long id,
         @NotNull Instant applicationDate,
-        Long jobId,
-        Long cVId,
-        Long userId,
-        String coverNote,
+        @Positive Long jobId,
+        @Positive Long cVId,
+        @Positive Long userId,
+        @Size(max = 2000) String coverNote,
         ApplicationStatus status,
         boolean sampleSubmission) {
 }

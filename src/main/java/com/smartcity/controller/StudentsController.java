@@ -1,5 +1,6 @@
 package com.smartcity.controller;
 
+import jakarta.validation.constraints.Positive;
 import com.smartcity.dto.StudentsDto;
 import com.smartcity.service.StudentsService;
 import jakarta.validation.Valid;
@@ -31,7 +32,7 @@ public class StudentsController {
     }
 
     @GetMapping("/{id}")
-    public StudentsDto get(@PathVariable Long id) {
+    public StudentsDto get(@PathVariable @Positive Long id) {
         return service.findById(id);
     }
 
@@ -42,13 +43,13 @@ public class StudentsController {
     }
 
     @PutMapping("/{id}")
-    public StudentsDto update(@PathVariable Long id, @Valid @RequestBody StudentsDto dto) {
+    public StudentsDto update(@PathVariable @Positive Long id, @Valid @RequestBody StudentsDto dto) {
         return service.update(id, dto);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable Long id) {
+    public void delete(@PathVariable @Positive Long id) {
         service.delete(id);
     }
 }

@@ -1,6 +1,6 @@
 export const adminGroups = [
   ["Overview",["overview"]],
-  ["People",["users","applications","bookings"]],
+  ["People",["users","students","applications","bookings"]],
   ["City directory",["cities","tourism","education","jobs","business","news"]],
   ["Sport venues",["venues","slots","sports"]],
   ["History",["activity","analytics"]]
@@ -8,6 +8,7 @@ export const adminGroups = [
 
 export const adminColumns = {
   users:["name","email","role"],
+  students:["studentID","institution","CVId"],
   cities:["name","country","latitude","longitude"],
   tourism:["name","category","city"],education:["name","category","city"],
   jobs:["name","employer","deadline"],business:["name","industry","city"],
