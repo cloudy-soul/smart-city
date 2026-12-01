@@ -1,11 +1,8 @@
 package com.smartcity.search;
 
+import com.smartcity.entity.BaseEntity;
 import java.util.List;
 
-/**
- * Strategy interface for searching city information.
- */
 public interface SearchStrategy {
-
-    List search(String query);
+    List<BaseEntity> search(String query);
 }

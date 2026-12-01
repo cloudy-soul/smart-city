@@ -41,6 +41,14 @@ public class CurrentResident {
         return user;
     }
 
+    public Users requireAdmin() {
+        Users user = require();
+        if (user.getAdmin() == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator access required.");
+        }
+        return user;
+    }
+
     public Users requireStudent() {
         Users user = require();
         if (!user.isActiveStudent()) {

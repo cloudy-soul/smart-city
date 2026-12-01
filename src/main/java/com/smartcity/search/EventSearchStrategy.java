@@ -1,16 +1,22 @@
 package com.smartcity.search;
 
 import com.smartcity.entity.BaseEntity;
+import com.smartcity.repository.SportEventRepository;
 import java.util.List;
+import org.springframework.stereotype.Component;
 
-/**
- * EventSearchStrategy - generated from the UML diagram by diagram2app.
- */
+@Component
 public class EventSearchStrategy implements SearchStrategy {
+    private final SportEventRepository events;
+
+    public EventSearchStrategy(SportEventRepository events) {
+        this.events = events;
+    }
 
     @Override
     public List<BaseEntity> search(String query) {
-        // TODO(diagram2app): the behaviour of EventSearchStrategy.search() is not specified in the diagram.
-        throw new UnsupportedOperationException("EventSearchStrategy.search() is not implemented: behaviour not specified");
+        return events.findAll().stream().filter(event -> SearchService.matches(query, event.getTitle(), event.getDescription(),
+                event.getVenue().getName(), event.getVenue().getAddress(), event.getVenue().getCity().getName(), "Sport event"))
+                .map(BaseEntity.class::cast).toList();
     }
 }

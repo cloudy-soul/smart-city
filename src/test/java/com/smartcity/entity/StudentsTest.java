@@ -2,7 +2,6 @@ package com.smartcity.entity;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 class StudentsTest {
@@ -30,10 +29,19 @@ class StudentsTest {
         assertEquals(2L, o.getStudentID());
     }
 
-    @Disabled("Students.updateStudentProfile() behaviour is not specified in the diagram")
     @Test
-    void updateStudentProfile0_behaviourNotSpecified() {
-        // TODO(diagram2app): specify the expected behaviour, implement it, then enable this test.
-        fail("not specified");
+    void updatesProfileWithoutChangingCvAssociations() {
+        Students student = sample();
+        CV primary = student.getCV();
+        CV additional = sample().getCV();
+        student.addCv(additional);
+        EducationalInstitution institution = org.mockito.Mockito.mock(EducationalInstitution.class);
+
+        student.updateStudentProfile(2L, institution);
+
+        assertEquals(2L, student.getStudentID());
+        assertSame(institution, student.getEducationalInstitution());
+        assertSame(primary, student.getCV());
+        assertEquals(java.util.List.of(additional), student.getCvs());
     }
 }

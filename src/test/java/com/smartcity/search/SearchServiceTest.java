@@ -10,7 +10,7 @@ class SearchServiceTest {
     private static SearchService sample() {
         SearchStrategy strategy = new SearchStrategy() {
             @Override
-            public List search(String query) {
+            public List<com.smartcity.entity.BaseEntity> search(String query) {
                 return List.of();
             }
         };

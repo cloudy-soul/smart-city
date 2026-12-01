@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
-import org.junit.jupiter.api.Disabled;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
 class CVTest {
@@ -118,17 +118,15 @@ class CVTest {
         assertFalse(v.validate(o).isEmpty());
     }
 
-    @Disabled("CV.updateMetadata() behaviour is not specified in the diagram")
     @Test
-    void updateMetadata2_behaviourNotSpecified() {
-        // TODO(diagram2app): specify the expected behaviour, implement it, then enable this test.
-        fail("not specified");
-    }
-
-    @Disabled("CV.generateLink() behaviour is not specified in the diagram")
-    @Test
-    void generateLink0_behaviourNotSpecified() {
-        // TODO(diagram2app): specify the expected behaviour, implement it, then enable this test.
-        fail("not specified");
+    void updatesMetadataAndKeepsTheStoredFile() {
+        CV cv = sample();
+        String path = cv.getStoragePath();
+        Instant before = Instant.now();
+        cv.updateMetadata("Updated title", "Updated description");
+        assertEquals("Updated title", cv.getTitle());
+        assertEquals("Updated description", cv.getDescription());
+        assertFalse(cv.getLastUpdate().isBefore(before));
+        assertEquals(path, cv.getStoragePath());
     }
 }

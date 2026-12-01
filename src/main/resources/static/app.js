@@ -38,6 +38,7 @@ async function loadCatalog(){
   if(account&&tab==="cv"&&view.params.get("edit")==="new")return;
   const entries=Object.entries(collections).flatMap(([section,url])=>{
     if(section==="activity")return [];
+    if(section==="users")return admin&&tab==="users"?[[section,url]]:[];
     if(section==="bookings"||section==="applications"){
       if(admin)return [[section,url]];
       return account&&canUse()&&tab===section?[[section,url+"/mine"]]:[];
@@ -69,7 +70,7 @@ async function loadCatalog(){
       personalCvs=error?[]:result.value;
     }else if(!error){
       for(const row of result.value){
-        if((section==="bookings"&&!row.eventId)||(section==="applications"&&!row.sampleSubmission))continue;
+        if((section==="bookings"&&!admin&&!row.eventId)||(section==="applications"&&!admin&&!row.sampleSubmission))continue;
         records.push(catalogRecord(section,row,records));
       }
     }
@@ -353,24 +354,41 @@ function renderCatalog(){
       (!module||module==="All"||record.module===module||(module==="business"&&record.module==="news"));
   };
   const currentFilters=()=>Object.fromEntries(new FormData(filters));
-  const resultsForFilters=()=>{
-    const values=currentFilters();
-    return records.filter(record=>filterRecord(record,values));
-  };
+  let results=[];
+  let revision=0;
+  let searchTimer;
+  const recordsByKey=new Map(records.map(record=>[record.id,record]));
   const liveMatches=record=>(key==="search"||record.module===key)&&filterRecord(record,currentFilters());
-  const update=()=>{
-    const results=resultsForFilters();
-    pager.set(results,JSON.stringify(currentFilters()));
-    $("result-count").textContent=results.length+" "+t("Results").toLowerCase();
-    if(!$("catalog-map").hidden) {
-      mapRows(results);
-      attachViewport(()=>resultsForFilters(),liveMatches);
-      refreshViewport?.();
+  const updateCitywide=setupCitywideSearch(key,filters,currentFilters,filterRecord,()=>results);
+  const update=async ()=>{
+    clearTimeout(searchTimer);
+    if(!filters.isConnected)return;
+    const current=++revision;
+    const {query,module,...criteria}=currentFilters();
+    const params=new URLSearchParams({q:query,city:view.city.id,module:key==="search"?module:key,...criteria});
+    const status=$("result-count");
+    status.textContent=t("Loading…");
+    try{
+      const hits=await request("search?"+params);
+      if(current!==revision||!filters.isConnected)return;
+      results=hits.map(hit=>recordsByKey.get(hit.module+"-"+hit.id)).filter(Boolean);
+      pager.set(results,params.toString());
+      status.textContent=results.length+" "+t("Results").toLowerCase();
+      if(!$("catalog-map").hidden){
+        mapRows(results);
+        attachViewport(()=>results,liveMatches);
+        refreshViewport?.();
+      }
+      updateCitywide();
+    }catch(error){
+      if(current!==revision||!filters.isConnected)return;
+      results=[];
+      pager.set(results,params.toString());
+      status.textContent=error.message;
+      if(map&&!$("catalog-map").hidden){mapRows(results);refreshViewport?.();}
+      updateCitywide();
     }
-    updateCitywide();
-    return results;
   };
-  const updateCitywide=setupCitywideSearch(key,filters,currentFilters,filterRecord,resultsForFilters);
   filters.onsubmit=event=>{
     event.preventDefault();
     if(!$("catalog-map").hidden&&$("citywide")) $("list-toggle").click();
@@ -378,15 +396,18 @@ function renderCatalog(){
   };
   filters.oninput=event=>{
     if(event.target.name==="category")rememberChoice("category",event.target.value==="All"?null:event.target.value);
-    update();
+    clearTimeout(searchTimer);
+    revision++;
+    searchTimer=setTimeout(update,180);
   };
   $("map-toggle").onclick=()=>{
     $("catalog-map").hidden=false;
     $("catalog-list").hidden=true;
     $("map-toggle").setAttribute("aria-pressed","true");
     $("list-toggle").setAttribute("aria-pressed","false");
-    update();
+    mapRows(results);
     map?.invalidateSize();
+    update();
   };
   $("list-toggle").onclick=()=>{
     disposeViewport?.();
@@ -735,7 +756,7 @@ function reservation(record){
       const quantity=values(form,schema).quantity;
       if(!Number.isInteger(quantity)||quantity<1)throw new Error("Enter a positive whole number of tickets.");
       await request("bookings/reservations","POST",{eventId:record.apiId,quantity});
-      notice="Reservation confirmed.";
+      notice="Reservation submitted for confirmation.";
       navigate(cityPath("account",{tab:"bookings"}));
     }));
 }
@@ -792,7 +813,7 @@ function renderPersonalAccount(tab){
     renderRows=items=>table(items,tab==="bookings"?["name","date","status","quantity","total"]:["name","date","status","note"],record=>{
       const attr='data-id="'+esc(record.id)+'"';
       return tab==="applications"?cvDownload(record.cvId):
-        record.status==="Confirmed"?press("Cancel","cancel-booking",attr):"";
+        record.status!=="Cancelled"?press("Cancel","cancel-booking",attr):"";
     });
     content=article(tab==="bookings"?"My bookings":"My applications",error?info(error):list);
   }
@@ -909,7 +930,9 @@ function table(rows,columns,actions){
 function renderAdmin(){
   if(!state.user?.admin){
     root.innerHTML=page(tags("Administration")+info("Administrator sign-in is required.")+
-      link("Sign in",cityPath("account",{tab:"signin",returnTo:location.pathname+location.search}),"action"));
+      (state.user?accountForm("First administrator setup",info("Enter the setup token configured by the server operator.")+
+        pageForm([input("token","Setup token","password")],{},"Set up administrator",["token"],"bootstrap-admin")):
+        link("Sign in",cityPath("account",{tab:"signin",returnTo:location.pathname+location.search}),"action")));
     return;
   }
   const tab=Object.hasOwn(adminSections,view.params.get("tab"))?view.params.get("tab"):"overview";
@@ -935,7 +958,7 @@ function renderAdmin(){
     body=article("Dashboard",overview)+article("Recent activity",'<div id="recent-activity"></div>'+
       link("Activity log",cityPath("admin",{tab:"activity"}),"action"));
   }else{
-    const locked=["bookings","applications","activity"].includes(tab);
+    const locked=["bookings","applications","activity","users"].includes(tab);
     const records=all(tab);
     const states=tab==="activity"?["INSERT","UPDATE","DELETE"]:[...new Set(records.map(row=>row.status).filter(Boolean))];
     const filter=states.length?field(input("admin-status","Status","select",["All",...states]),"All"):"";
@@ -962,9 +985,13 @@ function renderAdmin(){
   const pager=mountPagination($("admin-table"),{name:"Admin records",key:"admin-"+tab,
     renderRows:records=>table(records,adminColumns[tab],record=>{
       const attr='data-id="'+esc(record.id)+'" data-section="'+tab+'"';
-      return press("Details","admin-details",attr)+
-        (tab==="bookings"?"":press(tab==="applications"?"Update status":"Edit","admin-edit",attr))+
-        (!["bookings","applications"].includes(tab)?press("Delete","admin-delete",attr,"danger"):"");
+      if(tab==="users")return record.admin?"":press("Grant admin access","admin-grant",attr);
+      if(tab==="bookings")return press("Details","admin-details",attr)+
+        (record.status==="Pending"?press("Confirm","admin-confirm-booking",attr):"")+
+        (record.status!=="Cancelled"?press("Cancel","admin-cancel-booking",attr,"danger"):"");
+      if(tab==="applications")return press("Details","admin-details",attr)+
+        (record.status==="Pending"?press("Decide application","admin-edit",attr):"");
+      return press("Details","admin-details",attr)+press("Edit","admin-edit",attr)+press("Delete","admin-delete",attr,"danger");
     })});
   const update=()=>{
     const records=all(tab).filter(record=>searchMatch(search.value,record)&&
@@ -1011,7 +1038,7 @@ const catalogFields={
   jobs:[nameField,description,input("category","Industry"),input("employment","Employment type"),input("salary","Salary (MAD)","number"),
     input("deadline","Application deadline","date"),input("requirements","Requirements","textarea")],
   news:[nameField,input("description","Body","textarea"),input("category","Type","select",["News","Announcement"]),input("published","Published","checkbox")],
-  applications:[input("status","Status","select",["Pending","Accepted","Rejected"])]
+  applications:[input("status","Decision","select",[{value:"",label:"Choose a decision"},"Accepted","Rejected"])]
 };
 const choicesFor=(section)=>state.records.filter(row=>row.module===section&&row.apiId)
   .map(row=>({value:row.id,label:section==="slots"?row.venue+" · "+row.name:row.name}));
@@ -1029,12 +1056,13 @@ function editCatalog(section,record){
   if(section==="news")schema.push(refField("businessRef","Business","business"));
   if(section==="jobs")schema.push(refField("businessRef","Business (optional)","business"));
   const initial={cityName:view.city.name,country:"Morocco",cityRef:state.records.find(row=>row.module==="cities"&&row.apiId&&row.city===view.city.id)?.id,...record};
+  if(section==="applications")initial.status="";
   const required=["name","category","country","cityRef","price","employment","salary","capacity","email","phone","cityName","start","end","status"];
   if(section==="slots")required.push("venueRef");
   if(section==="news")required.push("businessRef","description");
   if(section==="sports")required.push("slotRef");
   if(place||section==="cities")required.push("latitude","longitude");
-  showDialog(section==="applications"?"Update status":record?"Edit":"Add",(section==="sports"?'<p>Choose a venue slot and set ticket capacity. '+link("Manage venue slots",cityPath("admin",{tab:"slots"}),"action")+'</p>':"")+
+  showDialog(section==="applications"?"Decide application":record?"Edit":"Add",(section==="applications"?info("This decision is final."):"")+(section==="sports"?'<p>Choose a venue slot and set ticket capacity. '+link("Manage venue slots",cityPath("admin",{tab:"slots"}),"action")+'</p>':"")+
     simpleForm(schema,initial,"Save",required),
     async form=>{
       const submit=form.querySelector('button');
@@ -1058,7 +1086,7 @@ function editCatalog(section,record){
 function adminEdit(section,record){
   if(!inAdmin()||!state.user?.admin||!Object.hasOwn(catalogFields,section))return;
   if(record&&record.module!==section)return;
-  if(section!=="applications"||record)editCatalog(section,record);
+  if(section!=="applications"||record?.status==="Pending")editCatalog(section,record);
 }
 function renderLegal(kind){
   const privacy=kind==="privacy";
@@ -1076,6 +1104,17 @@ function auditValues(heading,raw){
   const values=Object.entries(JSON.parse(raw||"{}"));
   return values.length?'<h3>'+heading+'</h3><dl>'+
     values.map(([field,value])=>'<dt>'+esc(field)+'</dt><dd>'+esc(value??"—")+'</dd>').join("")+'</dl>':"";
+}
+
+function adminAction(button,title,endpoint,operation){
+  const record=byId(button.dataset.id);
+  if(!inAdmin()||!state.user?.admin||!record)return;
+  showDialog(title,'<p>'+esc(record.name)+'</p>'+simpleForm([],{},title),form=>submitWorkflow(form,async ()=>{
+    await request(endpoint+"/"+record.apiId+"/"+operation,"POST");
+    dialog.close();
+    notice="Change saved.";
+    await loadCatalog();
+  }));
 }
 
 const actionHandlers={
@@ -1136,6 +1175,9 @@ const actionHandlers={
         await loadCatalog();
       }));
   },
+  "admin-grant":button=>adminAction(button,"Grant admin access","admin-users","grant"),
+  "admin-confirm-booking":button=>adminAction(button,"Confirm booking","bookings","admin-confirm"),
+  "admin-cancel-booking":button=>adminAction(button,"Cancel booking","bookings","admin-cancel"),
   "admin-add":button=>adminEdit(button.dataset.section),
   "admin-edit":button=>adminEdit(button.dataset.section,byId(button.dataset.id)),
   "admin-details":button=>{
@@ -1149,7 +1191,7 @@ const actionHandlers={
       return;
     }
     if(record)showDialog(record.name,details(record)+
-      (record.module==="applications"?cvDownload(record.cvId,true):""));
+      (record.module==="applications"&&record.sampleSubmission&&record.cvId?cvDownload(record.cvId,true):""));
   },
   "admin-delete":button=>{
     const record=byId(button.dataset.id);
@@ -1181,6 +1223,16 @@ document.addEventListener("submit",event=>{
   event.preventDefault();
   if(type==="dialog"){formHandler?.(event.target);return;}
   if(type==="personal-cv"){uploadCV(event.target);return;}
+  if(type==="bootstrap-admin"){
+    const form=event.target;
+    submitWorkflow(form,async ()=>{
+      await request("account/bootstrap-admin","POST",{token:new FormData(form).get("token")});
+      state.user=await request("account");
+      notice="Administrator access granted.";
+      await loadCatalog();
+    });
+    return;
+  }
   if(type==="global-search"){
     const {city,q}=Object.fromEntries(new FormData(event.target));
     navigate(path("search",{city,q:q.trim()}));

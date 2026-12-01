@@ -1,5 +1,6 @@
 package com.smartcity.exception;
 
+import com.smartcity.entity.JobApplication.InvalidTransition;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -45,6 +46,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ProblemDetail uploadTooLarge(MaxUploadSizeExceededException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.PAYLOAD_TOO_LARGE, "Upload a sample PDF up to 5 MB.");
+    }
+
+    @ExceptionHandler(InvalidTransition.class)
+    ProblemDetail invalidTransition(InvalidTransition ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

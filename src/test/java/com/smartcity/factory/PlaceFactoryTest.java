@@ -2,7 +2,9 @@ package com.smartcity.factory;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import org.junit.jupiter.api.Disabled;
+import com.smartcity.entity.EducationalInstitution;
+import com.smartcity.entity.TourismPlace;
+import com.smartcity.entity.Venue;
 import org.junit.jupiter.api.Test;
 
 class PlaceFactoryTest {
@@ -17,10 +19,12 @@ class PlaceFactoryTest {
         assertNotNull(o);
     }
 
-    @Disabled("PlaceFactory.createPlace() behaviour is not specified in the diagram")
     @Test
-    void createPlace1_behaviourNotSpecified() {
-        // TODO(diagram2app): specify the expected behaviour, implement it, then enable this test.
-        fail("not specified");
+    void createsSupportedPlaceTypesAndRejectsUnknownType() {
+        var factory = sample();
+        assertInstanceOf(TourismPlace.class, factory.createPlace("TourismPlace"));
+        assertInstanceOf(EducationalInstitution.class, factory.createPlace("education"));
+        assertInstanceOf(Venue.class, factory.createPlace("venue"));
+        assertThrows(IllegalArgumentException.class, () -> factory.createPlace("unknown"));
     }
 }

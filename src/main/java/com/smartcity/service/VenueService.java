@@ -4,6 +4,7 @@ import com.smartcity.dto.VenueDto;
 import com.smartcity.entity.City;
 import com.smartcity.entity.Venue;
 import com.smartcity.exception.NotFoundException;
+import com.smartcity.factory.PlaceFactory;
 import com.smartcity.repository.CityRepository;
 import com.smartcity.repository.VenueRepository;
 import java.util.ArrayList;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class VenueService {
 
+    private final PlaceFactory placeFactory = new PlaceFactory();
     private final VenueRepository repository;
     private final CityRepository cityRepository;
 
@@ -40,7 +42,7 @@ public class VenueService {
 
     public VenueDto update(Long id, VenueDto dto) {
         Venue e = load(id);
-        apply(e, dto, true);
+        apply(e, dto);
         return toDto(repository.save(e));
     }
 
@@ -57,20 +59,20 @@ public class VenueService {
     }
 
     private Venue toEntity(VenueDto dto) {
-        Venue e = new Venue(dto.name(), dto.description(), dto.latitude(), dto.longitude(), dto.address(), findCity(dto.cityId()), dto.venueType(), dto.capacity());
-        apply(e, dto, false);
+        Venue e = (Venue) placeFactory.createPlace("venue");
+        apply(e, dto);
         return e;
     }
 
-    private void apply(Venue e, VenueDto dto, boolean includeConstructorFields) {
-        if (includeConstructorFields) { e.setName(dto.name()); }
-        if (includeConstructorFields) { e.setDescription(dto.description()); }
-        if (includeConstructorFields) { e.setLatitude(dto.latitude()); }
-        if (includeConstructorFields) { e.setLongitude(dto.longitude()); }
-        if (includeConstructorFields) { e.setAddress(dto.address()); }
-        if (includeConstructorFields) { e.setCity(dto.cityId() == null ? null : findCity(dto.cityId())); }
-        if (includeConstructorFields) { e.setVenueType(dto.venueType()); }
-        if (includeConstructorFields) { e.setCapacity(dto.capacity()); }
+    private void apply(Venue e, VenueDto dto) {
+        e.setName(dto.name());
+        e.setDescription(dto.description());
+        e.setLatitude(dto.latitude());
+        e.setLongitude(dto.longitude());
+        e.setAddress(dto.address());
+        e.setCity(dto.cityId() == null ? null : findCity(dto.cityId()));
+        e.setVenueType(dto.venueType());
+        e.setCapacity(dto.capacity());
     }
 
     private VenueDto toDto(Venue e) {

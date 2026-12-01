@@ -1,27 +1,25 @@
 package com.smartcity.search;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
-import org.junit.jupiter.api.Disabled;
+import com.smartcity.entity.City;
+import com.smartcity.entity.TourismPlace;
+import com.smartcity.repository.PlaceRepository;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class PlaceSearchStrategyTest {
 
-    private static PlaceSearchStrategy sample() {
-        return new PlaceSearchStrategy();
-    }
-
     @Test
-    void constructsValidInstance() {
-        PlaceSearchStrategy o = sample();
-        assertNotNull(o);
-        assertTrue((Object) o instanceof SearchStrategy);
-    }
+    void matchesAcrossFieldsIgnoringAccentsAndCase() {
+        var city = new City("Casablanca", "Morocco", "", 0, 0);
+        var match = new TourismPlace("Café promenade", "", 0, 0, "Waterfront", city, "Outdoors", "", 0);
+        var other = new TourismPlace("Museum", "", 0, 0, "Waterfront", city, "Culture", "", 0);
+        var places = mock(PlaceRepository.class);
+        when(places.findAll()).thenReturn(List.of(match, other));
 
-    @Disabled("PlaceSearchStrategy.search() behaviour is not specified in the diagram")
-    @Test
-    void search1_behaviourNotSpecified() {
-        // TODO(diagram2app): specify the expected behaviour, implement it, then enable this test.
-        fail("not specified");
+        assertEquals(List.of(match), new PlaceSearchStrategy(places).search("CAFE waterfront"));
     }
 }

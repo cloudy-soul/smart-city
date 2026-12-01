@@ -2,9 +2,6 @@ package com.smartcity.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -17,7 +14,7 @@ import java.time.LocalDateTime;
  */
 @Entity
 @Table(name = "sport_events")
-public class SportEvent {
+public class SportEvent extends BaseEntity {
 
     @NotBlank
     @Column(nullable = false)
@@ -30,9 +27,6 @@ public class SportEvent {
     @ManyToOne(optional = false)
     @JoinColumn(name = "venue_id", nullable = false)
     private Venue venue;
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
 
     @OneToOne
     @JoinColumn(name = "slot_id", unique = true)
@@ -63,10 +57,6 @@ public class SportEvent {
         this.eventDate = eventDate;
         this.ticketPrice = ticketPrice;
         this.venue = venue;
-    }
-
-    public Long getId() {
-        return id;
     }
 
     public String getTitle() {

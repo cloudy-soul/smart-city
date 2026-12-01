@@ -4,6 +4,7 @@ import com.smartcity.dto.EducationalInstitutionDto;
 import com.smartcity.entity.City;
 import com.smartcity.entity.EducationalInstitution;
 import com.smartcity.exception.NotFoundException;
+import com.smartcity.factory.PlaceFactory;
 import com.smartcity.repository.CityRepository;
 import com.smartcity.repository.EducationalInstitutionRepository;
 import java.util.ArrayList;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class EducationalInstitutionService {
 
+    private final PlaceFactory placeFactory = new PlaceFactory();
     private final EducationalInstitutionRepository repository;
     private final CityRepository cityRepository;
 
@@ -40,7 +42,7 @@ public class EducationalInstitutionService {
 
     public EducationalInstitutionDto update(Long id, EducationalInstitutionDto dto) {
         EducationalInstitution e = load(id);
-        apply(e, dto, true);
+        apply(e, dto);
         return toDto(repository.save(e));
     }
 
@@ -57,21 +59,21 @@ public class EducationalInstitutionService {
     }
 
     private EducationalInstitution toEntity(EducationalInstitutionDto dto) {
-        EducationalInstitution e = new EducationalInstitution(dto.name(), dto.description(), dto.latitude(), dto.longitude(), dto.address(), findCity(dto.cityId()), dto.institutionType(), dto.website(), dto.contactEmail());
-        apply(e, dto, false);
+        EducationalInstitution e = (EducationalInstitution) placeFactory.createPlace("education");
+        apply(e, dto);
         return e;
     }
 
-    private void apply(EducationalInstitution e, EducationalInstitutionDto dto, boolean includeConstructorFields) {
-        if (includeConstructorFields) { e.setName(dto.name()); }
-        if (includeConstructorFields) { e.setDescription(dto.description()); }
-        if (includeConstructorFields) { e.setLatitude(dto.latitude()); }
-        if (includeConstructorFields) { e.setLongitude(dto.longitude()); }
-        if (includeConstructorFields) { e.setAddress(dto.address()); }
-        if (includeConstructorFields) { e.setCity(dto.cityId() == null ? null : findCity(dto.cityId())); }
-        if (includeConstructorFields) { e.setInstitutionType(dto.institutionType()); }
-        if (includeConstructorFields) { e.setWebsite(dto.website()); }
-        if (includeConstructorFields) { e.setContactEmail(dto.contactEmail()); }
+    private void apply(EducationalInstitution e, EducationalInstitutionDto dto) {
+        e.setName(dto.name());
+        e.setDescription(dto.description());
+        e.setLatitude(dto.latitude());
+        e.setLongitude(dto.longitude());
+        e.setAddress(dto.address());
+        e.setCity(dto.cityId() == null ? null : findCity(dto.cityId()));
+        e.setInstitutionType(dto.institutionType());
+        e.setWebsite(dto.website());
+        e.setContactEmail(dto.contactEmail());
     }
 
     private EducationalInstitutionDto toDto(EducationalInstitution e) {

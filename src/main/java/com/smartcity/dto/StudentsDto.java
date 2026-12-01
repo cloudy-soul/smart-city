@@ -7,7 +7,7 @@ import java.util.List;
 public record StudentsDto(
         Long id,
         @NotNull Long studentID,
-        @NotNull Long CVId,
+        Long CVId,
         Long educationalInstitutionId,
         List<Long> cvsIds) {
 }

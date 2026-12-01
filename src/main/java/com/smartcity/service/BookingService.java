@@ -95,9 +95,30 @@ public class BookingService {
         if (booking.getEvent() == null || !residentId.equals(booking.getUser().getId())) {
             throw new NotFoundException("Reservation not found.");
         }
-        if (booking.getStatus() == BookingStatus.CONFIRMED) {
-            SportEvent event = lockEvent(booking.getEvent().getId());
-            event.releaseTickets(booking.getQuantity());
+        return cancelLocked(booking);
+    }
+
+    public BookingDto confirmAsAdmin(Long id) {
+        resident.requireAdmin();
+        Booking booking = lockBooking(id);
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A cancelled booking cannot be confirmed.");
+        }
+        booking.confirmBooking();
+        return toDto(booking);
+    }
+
+    public BookingDto cancelAsAdmin(Long id) {
+        resident.requireAdmin();
+        return cancelLocked(lockBooking(id));
+    }
+
+    private BookingDto cancelLocked(Booking booking) {
+        if (booking.getStatus() != BookingStatus.CANCELLED) {
+            if (booking.getEvent() != null) {
+                SportEvent event = lockEvent(booking.getEvent().getId());
+                event.releaseTickets(booking.getQuantity());
+            }
             booking.cancelBooking();
         }
         return toDto(booking);

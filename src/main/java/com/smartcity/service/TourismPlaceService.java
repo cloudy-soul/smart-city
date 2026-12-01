@@ -4,6 +4,7 @@ import com.smartcity.dto.TourismPlaceDto;
 import com.smartcity.entity.City;
 import com.smartcity.entity.TourismPlace;
 import com.smartcity.exception.NotFoundException;
+import com.smartcity.factory.PlaceFactory;
 import com.smartcity.repository.CityRepository;
 import com.smartcity.repository.TourismPlaceRepository;
 import java.util.ArrayList;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class TourismPlaceService {
 
+    private final PlaceFactory placeFactory = new PlaceFactory();
     private final TourismPlaceRepository repository;
     private final CityRepository cityRepository;
 
@@ -40,7 +42,7 @@ public class TourismPlaceService {
 
     public TourismPlaceDto update(Long id, TourismPlaceDto dto) {
         TourismPlace e = load(id);
-        apply(e, dto, true);
+        apply(e, dto);
         return toDto(repository.save(e));
     }
 
@@ -57,21 +59,21 @@ public class TourismPlaceService {
     }
 
     private TourismPlace toEntity(TourismPlaceDto dto) {
-        TourismPlace e = new TourismPlace(dto.name(), dto.description(), dto.latitude(), dto.longitude(), dto.address(), findCity(dto.cityId()), dto.category(), dto.openingHours(), dto.rating());
-        apply(e, dto, false);
+        TourismPlace e = (TourismPlace) placeFactory.createPlace("tourism");
+        apply(e, dto);
         return e;
     }
 
-    private void apply(TourismPlace e, TourismPlaceDto dto, boolean includeConstructorFields) {
-        if (includeConstructorFields) { e.setName(dto.name()); }
-        if (includeConstructorFields) { e.setDescription(dto.description()); }
-        if (includeConstructorFields) { e.setLatitude(dto.latitude()); }
-        if (includeConstructorFields) { e.setLongitude(dto.longitude()); }
-        if (includeConstructorFields) { e.setAddress(dto.address()); }
-        if (includeConstructorFields) { e.setCity(dto.cityId() == null ? null : findCity(dto.cityId())); }
-        if (includeConstructorFields) { e.setCategory(dto.category()); }
-        if (includeConstructorFields) { e.setOpeningHours(dto.openingHours()); }
-        if (includeConstructorFields) { e.setRating(dto.rating()); }
+    private void apply(TourismPlace e, TourismPlaceDto dto) {
+        e.setName(dto.name());
+        e.setDescription(dto.description());
+        e.setLatitude(dto.latitude());
+        e.setLongitude(dto.longitude());
+        e.setAddress(dto.address());
+        e.setCity(dto.cityId() == null ? null : findCity(dto.cityId()));
+        e.setCategory(dto.category());
+        e.setOpeningHours(dto.openingHours());
+        e.setRating(dto.rating());
     }
 
     private TourismPlaceDto toDto(TourismPlace e) {

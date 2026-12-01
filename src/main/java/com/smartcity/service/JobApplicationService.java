@@ -87,9 +87,6 @@ public class JobApplicationService {
 
     public JobApplicationDto updateStatus(Long id, ApplicationStatus status) {
         JobApplication application = lock(id);
-        if (!application.isSampleSubmission()) {
-            throw new NotFoundException("Application not found.");
-        }
         application.updateStatus(status);
         return toDto(application);
     }

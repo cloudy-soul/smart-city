@@ -18,7 +18,7 @@ import org.springframework.web.util.UrlPathHelper;
 public class AtlasAccessConfig implements WebMvcConfigurer {
 
     private static final Set<String> PUBLIC = Set.of("cities","tourism_places","educational_institutions",
-            "venues","venue_slots","sport_events","jobs","companies","business_news","places");
+            "venues","venue_slots","sport_events","jobs","companies","business_news","places","search");
     private final CurrentResident resident;
     private final boolean enabled;
 

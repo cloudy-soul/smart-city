@@ -21,18 +21,9 @@ From the project root:
 
 Open http://localhost:8080/ and register through **Account**. A student account can upload PDF CVs and apply for jobs. Use a writable upload directory outside the app's static files. Back it up alongside PostgreSQL.
 
-A new PostgreSQL database starts without directory records or accounts. To give your first account Admin access, run this SQL as the database operator with the username you registered. Sign in again and open **Administration** to enter cities and listings.
+A new PostgreSQL database starts without directory records or accounts. To set up the first administrator, configure **ATLAS_ADMIN_BOOTSTRAP_TOKEN** with a private random value of at least 32 characters before starting Spring Boot. Register and sign in to the account to promote. Open **Administration → First administrator setup** and enter the token. The setup accepts a promotion only when there are no administrators. Remove the token from the server environment once setup is complete.
 
-    WITH chosen AS (
-        SELECT id FROM userses
-        WHERE username = 'your-registered-email@example.com'
-          AND password_hash IS NOT NULL AND admin_id IS NULL
-    ), granted AS (
-        INSERT INTO admins(adminid, authorization_level)
-        SELECT id, 1 FROM chosen RETURNING id, adminid
-    )
-    UPDATE userses u SET admin_id = granted.id
-    FROM granted WHERE u.id = granted.adminid;
+After setup, an administrator can grant access to another registered account from **Administration → Users and roles**.
 
 Set **APP_ANALYTICS_COLLECTION_ENABLED=true** to count future opted-in visits. Analytics starts empty and uses page identifiers and timestamps. The current collector does not derive locations.
 
@@ -45,6 +36,14 @@ A Spring Boot process started before an account route was added can serve the up
 Back up the database. Restore a copy into a separate test database and compare its structure to [the V1 baseline](src/main/resources/db/migration/V1__legacy_schema.sql). For a compatible schema without Flyway history, start once with `DB_BASELINE_ON_MIGRATE=true` and the database connection settings above. Flyway records version 1 as the baseline and applies version 2 onward. Remove the flag after startup. On a fresh database the flag is unnecessary.
 
 The migrations preserve existing user data and remove tagged synthetic visits and recognizable, unlinked catalogue fixtures. Review any old demo accounts and records that have been edited or referenced by other rows before deciding whether to remove them. The upgrade leaves those records intact and retires the shared demo sign-in.
+
+### Backend workflows and diagram notes
+
+- Applications start at `PENDING` and can move to `ACCEPTED` or `REJECTED`. Both outcomes are terminal. Repeating the current status succeeds without a write. A forbidden transition returns 409, and an invalid status payload returns 400. The diagram and database use the same status names.
+- `GET /api/search` searches app-managed places, sporting events, businesses, jobs, and published news. It returns module and record IDs. Use `q` for keywords and `city`, `module`, or `category` to narrow results. Address (`area`), `date`, and `employment` filters apply to records with those fields. Catalogue edits show up on the next search. The live OpenStreetMap search runs separately in the frontend and does not import results into PostgreSQL.
+- Residents reserve tickets with `POST /api/bookings/reservations` using an event ID and quantity. Sporting events are scheduled at venues. `/api/venue_slots` manages scheduling intervals and rejects overlaps for a venue. The class diagram shows `Booking → Venue` as the reservation relationship. For residents, the implemented relationship is `Booking → SportEvent → Venue`, with each bookable event assigned a venue slot. BR22 and BR23 in the generation report describe venue reservations, while the implemented time and overlap checks apply to schedule slots. Legacy booking CRUD retains the optional venue reference for records without an event.
+- Uploaded CVs use the existing owner download route `/api/cvs/{id}/file` and administrator review route `/api/cvs/{id}/review`. These routes replace the diagram's unused `CV.generateLink()` operation. CV metadata edits use the same domain method for uploaded and legacy records.
+- `PUT /api/studentses/{id}` updates the student ID and institution. Omit `CVId` and `cvsIds` to keep the current CV associations. Supply a CV ID or list to replace the corresponding association. An empty `cvsIds` list clears that list. The domain operation takes the student ID and institution as arguments, where the diagram shows a parameterless method.
 
 ### Tests
 

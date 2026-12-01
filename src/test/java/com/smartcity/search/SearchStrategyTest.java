@@ -2,16 +2,20 @@ package com.smartcity.search;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.smartcity.entity.BaseEntity;
+import com.smartcity.entity.City;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class SearchStrategyTest {
 
+    private static final City RESULT = new City("Casablanca", "Morocco", "Example", 0, 0);
+
     private static SearchStrategy sample() {
         return new SearchStrategy() {
             @Override
-            public List search(String query) {
-                return List.of("Example result");
+            public List<BaseEntity> search(String query) {
+                return List.of(RESULT);
             }
         };
     }
@@ -28,7 +32,7 @@ class SearchStrategyTest {
         SearchStrategy strategy = sample();
 
         assertEquals(
-            List.of("Example result"),
+            List.of(RESULT),
             strategy.search("example")
         );
     }

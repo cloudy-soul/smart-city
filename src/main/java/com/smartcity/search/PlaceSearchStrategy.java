@@ -1,16 +1,28 @@
 package com.smartcity.search;
 
 import com.smartcity.entity.BaseEntity;
+import com.smartcity.entity.EducationalInstitution;
+import com.smartcity.entity.TourismPlace;
+import com.smartcity.entity.Venue;
+import com.smartcity.repository.PlaceRepository;
 import java.util.List;
+import org.springframework.stereotype.Component;
 
-/**
- * PlaceSearchStrategy - generated from the UML diagram by diagram2app.
- */
+@Component
 public class PlaceSearchStrategy implements SearchStrategy {
+    private final PlaceRepository places;
+
+    public PlaceSearchStrategy(PlaceRepository places) {
+        this.places = places;
+    }
 
     @Override
     public List<BaseEntity> search(String query) {
-        // TODO(diagram2app): the behaviour of PlaceSearchStrategy.search() is not specified in the diagram.
-        throw new UnsupportedOperationException("PlaceSearchStrategy.search() is not implemented: behaviour not specified");
+        return places.findAll().stream().filter(place -> SearchService.matches(query,
+                place.getName(), place.getDescription(), place.getAddress(), place.getCity().getName(),
+                place instanceof TourismPlace tourism ? tourism.getCategory()
+                        : place instanceof EducationalInstitution school ? school.getInstitutionType()
+                        : place instanceof Venue venue ? venue.getVenueType() : null))
+                .map(BaseEntity.class::cast).toList();
     }
 }

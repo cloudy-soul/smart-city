@@ -65,16 +65,25 @@ public class StudentsService {
     }
 
     private Students toEntity(StudentsDto dto) {
+        if (dto.CVId() == null) {
+            throw new IllegalArgumentException("CVId is required when creating a student profile.");
+        }
         Students e = new Students(dto.studentID(), findCV(dto.CVId()));
         apply(e, dto, false);
         return e;
     }
 
     private void apply(Students e, StudentsDto dto, boolean includeConstructorFields) {
-        if (includeConstructorFields) { e.setStudentID(dto.studentID()); }
-        if (includeConstructorFields) { e.setCV(dto.CVId() == null ? null : findCV(dto.CVId())); }
-        e.setEducationalInstitution(dto.educationalInstitutionId() == null ? null : findEducationalInstitution(dto.educationalInstitutionId()));
-        if (dto.cvsIds() != null) { new ArrayList<>(e.getCvs()).forEach(e::removeCv); dto.cvsIds().forEach(i -> e.addCv(findCV(i))); }
+        var institution = dto.educationalInstitutionId() == null ? null : findEducationalInstitution(dto.educationalInstitutionId());
+        e.updateStudentProfile(dto.studentID(), institution);
+        if (includeConstructorFields && dto.CVId() != null) {
+            e.setCV(findCV(dto.CVId()));
+        }
+        if (dto.cvsIds() != null) {
+            var cvs = dto.cvsIds().stream().map(this::findCV).toList();
+            new ArrayList<>(e.getCvs()).forEach(e::removeCv);
+            cvs.forEach(e::addCv);
+        }
     }
 
     private StudentsDto toDto(Students e) {

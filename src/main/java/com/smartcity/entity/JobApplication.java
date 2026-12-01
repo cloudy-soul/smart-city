@@ -47,10 +47,10 @@ public class JobApplication extends BaseEntity {
     public boolean isSampleSubmission() { return sampleSubmission; }
 
     public void submit(Users user, String coverNote) {
+        submitApplication();
         this.user = user;
         this.coverNote = coverNote;
         this.sampleSubmission = true;
-        submitApplication();
     }
 
     protected JobApplication() {
@@ -74,7 +74,7 @@ public class JobApplication extends BaseEntity {
     }
 
     public void setStatus(ApplicationStatus status) {
-        this.status = status;
+        updateStatus(status);
     }
 
     public Job getJob() {
@@ -94,11 +94,28 @@ public class JobApplication extends BaseEntity {
     }
 
     public void submitApplication() {
-        status = ApplicationStatus.PENDING;
+        updateStatus(ApplicationStatus.PENDING);
     }
 
     public void updateStatus(ApplicationStatus status) {
+        if (status == null) {
+            throw new IllegalArgumentException("Application status is required.");
+        }
+        if (this.status == status) {
+            return;
+        }
+        if (this.status != ApplicationStatus.PENDING
+                || (status != ApplicationStatus.ACCEPTED && status != ApplicationStatus.REJECTED)) {
+            throw new InvalidTransition(this.status, status);
+        }
         this.status = status;
+    }
+
+    public static class InvalidTransition extends RuntimeException {
+        public InvalidTransition(ApplicationStatus from, ApplicationStatus to) {
+            super("Cannot change application status from " + from + " to " + to + ". "
+                    + "Only pending applications can be accepted or rejected.");
+        }
     }
 
     @Override

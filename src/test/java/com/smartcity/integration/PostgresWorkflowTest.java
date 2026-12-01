@@ -47,6 +47,7 @@ class PostgresWorkflowTest {
         properties.add("spring.datasource.password", () -> System.getenv().getOrDefault("SMARTCITY_TEST_DB_PASSWORD", ""));
         properties.add("spring.datasource.hikari.connection-init-sql", () -> "SET search_path TO " + SCHEMA);
         properties.add("spring.flyway.locations", () -> "classpath:db/migration,classpath:db/fixtures");
+        properties.add("ATLAS_ADMIN_BOOTSTRAP_TOKEN", () -> "integration-only-bootstrap-token-long");
         properties.add("spring.flyway.enabled", () -> true);
         properties.add("spring.flyway.schemas", () -> SCHEMA);
         properties.add("spring.flyway.default-schema", () -> SCHEMA);
@@ -84,14 +85,91 @@ class PostgresWorkflowTest {
         long id = idOf(mvc.perform(post(api).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated()).andReturn(), false);
         String path = api + "/" + id;
+        var original = get("/api/search").param("q", "integration walk").param("category", "Culture");
+        mvc.perform(original).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(id));
         mvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(body.replace("Integration walk", "Edited walk")))
                 .andExpect(status().isOk());
         mvc.perform(get(path)).andExpect(jsonPath("$.name").value("Edited walk"));
+        mvc.perform(original).andExpect(status().isOk()).andExpect(content().json("[]"));
+        mvc.perform(get("/api/search").param("q", "edited walk").param("category", "Culture"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(id));
+        mvc.perform(get("/api/search").param("q", "edited walk").param("category", "Outdoors"))
+                .andExpect(status().isOk()).andExpect(content().json("[]"));
         assertThat(jdbc.queryForObject("select p.name from " + SCHEMA + ".places p join " + SCHEMA
                 + ".tourism_places t using (id) where t.id = ?", String.class, id)).isEqualTo("Edited walk");
         mvc.perform(delete(path)).andExpect(status().isNoContent());
         mvc.perform(get(path)).andExpect(status().isNotFound());
         assertThat(jdbc.queryForObject("select count(*) from " + SCHEMA + ".places where id = ?", Long.class, id)).isZero();
+    }
+
+    @Test
+    void venueSlotsRejectOverlapAndAllowAdjacentTimes() throws Exception {
+        long venue = idOf(mvc.perform(get("/api/venues")).andReturn(), true);
+        String url = "/api/venue_slots";
+        String first = """
+                {"venueId":%d,"startsAt":"2099-01-01T10:00:00","endsAt":"2099-01-01T11:00:00"}
+                """.formatted(venue);
+        mvc.perform(post(url).contentType(MediaType.APPLICATION_JSON).content(first))
+                .andExpect(status().isCreated());
+        mvc.perform(post(url).contentType(MediaType.APPLICATION_JSON)
+                        .content(first.replace("10:00:00", "10:30:00")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("The venue already has a slot during that time."));
+        mvc.perform(post(url).contentType(MediaType.APPLICATION_JSON)
+                        .content(first.replace("10:00:00", "11:00:00")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(url).contentType(MediaType.APPLICATION_JSON)
+                        .content(first.replace("11:00:00", "12:00:00").replace("10:00:00", "11:00:00")))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void studentProfileEditPreservesBothCvAssociations() throws Exception {
+        long cv = jdbc.queryForObject("""
+                insert into cvs(title, description, last_update, file_type, storage_server, storage_path, file_name, file_extension)
+                values ('Profile CV', '', now(), 'application/pdf', 'local', 'profile.pdf', 'profile.pdf', 'pdf')
+                returning id
+                """, Long.class);
+        long institution = idOf(mvc.perform(get("/api/educational_institutions")).andReturn(), true);
+        String url = "/api/studentses";
+        long student = idOf(mvc.perform(post(url).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"studentID":920001,"CVId":%d,"cvsIds":[%d]}
+                                """.formatted(cv, cv)))
+                .andExpect(status().isCreated()).andReturn(), false);
+        mvc.perform(put(url + "/" + student).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"studentID":920002,"educationalInstitutionId":%d}
+                                """.formatted(institution)))
+                .andExpect(status().isOk());
+        mvc.perform(get(url + "/" + student)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.studentID").value(920002))
+                .andExpect(jsonPath("$.educationalInstitutionId").value(institution))
+                .andExpect(jsonPath("$.CVId").value(cv))
+                .andExpect(jsonPath("$.cvsIds[0]").value(cv));
+    }
+
+    @Test
+    void rejectedApplicationIsTerminalAndMalformedStatusIsBadRequest() throws Exception {
+        long application = idOf(mvc.perform(post("/api/job_applications").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"applicationDate\":\"2026-01-01T00:00:00Z\"}"))
+                .andExpect(status().isCreated()).andReturn(), false);
+        String url = "/api/job_applications/" + application + "/status";
+        for (String payload : List.of("{}", "{\"status\":1}", "{\"status\":\"REVIEWED\"}")) {
+            mvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON).content(payload))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"PENDING\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"REJECTED\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("REJECTED"));
+        }
+        mvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"PENDING\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("from REJECTED to PENDING")));
+        assertThat(jdbc.queryForObject("select status from job_applications where id = ?", String.class, application))
+                .isEqualTo("REJECTED");
     }
 
     @Test
@@ -118,7 +196,7 @@ class PostgresWorkflowTest {
         }
         mvc.perform(get("/api/sport_events/" + event)).andExpect(jsonPath("$.availableTickets").value(10));
         mvc.perform(get("/api/bookings/mine").session(resident(false))).andExpect(jsonPath("$[0].quantity").value(40))
-                .andExpect(jsonPath("$[0].unitPrice").value(40)).andExpect(jsonPath("$[0].status").value("CONFIRMED"));
+                .andExpect(jsonPath("$[0].unitPrice").value(40)).andExpect(jsonPath("$[0].status").value("PENDING"));
         for (int attempt = 0; attempt < 2; attempt++) {
             mvc.perform(post("/api/bookings/" + booking + "/cancel").session(resident(false))).andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("CANCELLED"));
@@ -149,6 +227,9 @@ class PostgresWorkflowTest {
         mvc.perform(patch("/api/job_applications/" + application + "/status").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"ACCEPTED\"}"))
                 .andExpect(status().isOk());
+        mvc.perform(patch("/api/job_applications/" + application + "/status")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"REJECTED\"}"))
+                .andExpect(status().isConflict());
         String review = "/api/cvs/" + cv + "/review";
         mvc.perform(get(review).session(resident(true))).andExpect(status().isForbidden());
         var reviewer = resident(true);
@@ -197,6 +278,9 @@ class PostgresWorkflowTest {
         mvc.perform(get(fileUrl).session(resident(false))).andExpect(status().isNotFound());
         mvc.perform(get("/api/cvs/" + cv)).andExpect(status().isNotFound());
         mvc.perform(delete(editUrl).session(resident(false))).andExpect(status().isNotFound());
+        mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, editUrl).session(second).param("title", "Renamed CV"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Renamed CV"));
+        mvc.perform(get(fileUrl).session(second)).andExpect(status().isOk()).andExpect(content().bytes(original));
         mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, editUrl)
                 .file(new MockMultipartFile("file", "replacement.pdf", "application/pdf", replacement)).session(second).param("title", "Updated student PDF"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Updated student PDF"));
@@ -370,6 +454,60 @@ class PostgresWorkflowTest {
                 .andExpect(status().isOk()).andExpect(content().json("[]"));
         mvc.perform(get("/api/audit_history").param("limit", "101")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/audit_history").param("offset", "-1")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void publicSearchUsesStrategiesAndFiltersAtlasRecords() throws Exception {
+        mvc.perform(get("/api/search").param("q", "waterfront walk").param("city", "casablanca").param("module", "tourism")
+                        .param("category", "Outdoors"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].module").value("tourism"));
+        mvc.perform(get("/api/search").param("q", "waterfront").param("city", "rabat"))
+                .andExpect(status().isOk()).andExpect(content().json("[]"));
+        mvc.perform(get("/api/search").param("q", "Basketball").param("module", "sports"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].module").value("sports"));
+    }
+
+    @Test
+    void firstAdminSetupAndRoleGrantsRequireAnAuthenticatedAuthorisedAccount() throws Exception {
+        MockHttpSession first = registerAccount();
+        MockHttpSession second = registerAccount();
+        mvc.perform(get("/api/admin-users").session(second)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/account/bootstrap-admin").session(first).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"incorrect\"}")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/account/bootstrap-admin").session(first).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"integration-only-bootstrap-token-long\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.admin").value(true));
+        mvc.perform(post("/api/account/bootstrap-admin").session(second).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"integration-only-bootstrap-token-long\"}")).andExpect(status().isConflict());
+        Object target = second.getAttribute(com.smartcity.service.CurrentResident.SESSION_USER);
+        mvc.perform(post("/api/admin-users/" + target + "/grant").session(second)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin-users/" + target + "/grant").session(first))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.admin").value(true));
+        mvc.perform(get("/api/account").session(second)).andExpect(jsonPath("$.admin").value(true));
+
+        long event = idOf(mvc.perform(get("/api/sport_events")).andReturn(), true);
+        long booking = idOf(mvc.perform(post("/api/bookings/reservations").session(resident(false))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"eventId\":"+event+",\"quantity\":2}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING")).andReturn(), false);
+        String path = "/api/bookings/" + booking;
+        mvc.perform(post(path + "/admin-confirm").session(resident(false))).andExpect(status().isForbidden());
+        mvc.perform(post(path + "/admin-confirm").session(second))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        mvc.perform(get("/api/sport_events/" + event)).andExpect(jsonPath("$.availableTickets").value(48));
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(path + "/admin-cancel").session(second))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        }
+        mvc.perform(get("/api/sport_events/" + event)).andExpect(jsonPath("$.availableTickets").value(50));
+        mvc.perform(post(path + "/admin-confirm").session(second)).andExpect(status().isConflict());
+    }
+
+    private MockHttpSession registerAccount() throws Exception {
+        var result = mvc.perform(post("/api/account/register").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"Account","email":"%s@example.test","password":"test account password"}
+                        """.formatted(UUID.randomUUID()))).andExpect(status().isCreated()).andReturn();
+        return (MockHttpSession) result.getRequest().getSession(false);
     }
 
     private MockHttpSession resident(boolean second) {

@@ -55,7 +55,7 @@ public class Booking extends BaseEntity {
         this.user = user;
         this.quantity = quantity;
         this.unitPrice = unitPrice;
-        this.status = BookingStatus.CONFIRMED;
+        this.status = BookingStatus.PENDING;
     }
 
     protected Booking() {

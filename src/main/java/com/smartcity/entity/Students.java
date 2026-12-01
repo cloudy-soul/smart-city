@@ -85,9 +85,9 @@ public class Students {
         cvs.remove(item);
     }
 
-    public void updateStudentProfile() {
-        // TODO(diagram2app): the behaviour of Students.updateStudentProfile() is not specified in the diagram.
-        throw new UnsupportedOperationException("Students.updateStudentProfile() is not implemented: behaviour not specified");
+    public void updateStudentProfile(Long studentID, EducationalInstitution institution) {
+        this.studentID = studentID;
+        this.educationalInstitution = institution;
     }
 
     @Override

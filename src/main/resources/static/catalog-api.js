@@ -30,7 +30,8 @@ export const collections={
   news:"business_news",
   bookings:"bookings",
   applications:"job_applications",
-  activity:"audit_history"
+  activity:"audit_history",
+  users:"admin-users"
 };
 const key=(section,id)=>id==null?null:section+"-"+id;
 const dbId=id=>id?Number(id.slice(id.lastIndexOf("-")+1)):null;
@@ -47,6 +48,7 @@ export function catalogRecord(section,row,records){
   const slot=find("slots",row.slotId);
   const location={city:city?.city,cityRef:city?.id,area:row.address};
   switch(section){
+    case "users": return {...base,role:row.admin?"Administrator":"User"};
     case "tourism": return {...base,...location,hours:row.openingHours};
     case "education": return {...base,...location,category:row.institutionType,email:row.contactEmail};
     case "venues": return {...base,...location,category:row.venueType};

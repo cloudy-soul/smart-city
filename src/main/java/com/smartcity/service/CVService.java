@@ -57,13 +57,19 @@ public class CVService {
     }
 
     public CVDto create(CVDto dto) {
-        CV e = toEntity(dto);
+        CV e = new CV(dto.title(), dto.description(), dto.lastUpdate(), dto.fileType(), dto.storageServer(),
+                dto.storagePath(), dto.fileName(), dto.fileExtension());
         return toDto(repository.save(e));
     }
 
     public CVDto update(Long id, CVDto dto) {
         CV e = loadLegacy(id);
-        apply(e, dto, true);
+        e.updateMetadata(dto.title(), dto.description(), dto.lastUpdate());
+        e.setFileType(dto.fileType());
+        e.setStorageServer(dto.storageServer());
+        e.setStoragePath(dto.storagePath());
+        e.setFileName(dto.fileName());
+        e.setFileExtension(dto.fileExtension());
         return toDto(repository.save(e));
     }
 
@@ -96,7 +102,7 @@ public class CVService {
     @Transactional(rollbackFor = IOException.class)
     public SampleCV editMine(Long id, String title, MultipartFile replacement) throws IOException {
         CV cv = lockMine(id);
-        cv.setTitle(title(title));
+        cv.updateMetadata(title(title), cv.getDescription());
         if (replacement != null) {
             requireUnused(cv);
             StoredFile stored = store(replacement);
@@ -104,7 +110,6 @@ public class CVService {
             cv.setStoragePath(stored.key());
             cv.setFileName(stored.filename());
         }
-        cv.setLastUpdate(Instant.now());
         return sampleDto(cv);
     }
 
@@ -228,23 +233,6 @@ public class CVService {
 
     private CV load(Long id) {
         return repository.findById(id).orElseThrow(() -> new NotFoundException("CV " + id + " not found"));
-    }
-
-    private CV toEntity(CVDto dto) {
-        CV e = new CV(dto.title(), dto.description(), dto.lastUpdate(), dto.fileType(), dto.storageServer(), dto.storagePath(), dto.fileName(), dto.fileExtension());
-        apply(e, dto, false);
-        return e;
-    }
-
-    private void apply(CV e, CVDto dto, boolean includeConstructorFields) {
-        if (includeConstructorFields) { e.setTitle(dto.title()); }
-        if (includeConstructorFields) { e.setDescription(dto.description()); }
-        if (includeConstructorFields) { e.setLastUpdate(dto.lastUpdate()); }
-        if (includeConstructorFields) { e.setFileType(dto.fileType()); }
-        if (includeConstructorFields) { e.setStorageServer(dto.storageServer()); }
-        if (includeConstructorFields) { e.setStoragePath(dto.storagePath()); }
-        if (includeConstructorFields) { e.setFileName(dto.fileName()); }
-        if (includeConstructorFields) { e.setFileExtension(dto.fileExtension()); }
     }
 
     private CVDto toDto(CV e) {

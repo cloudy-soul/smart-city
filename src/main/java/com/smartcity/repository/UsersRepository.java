@@ -12,6 +12,8 @@ public interface UsersRepository extends JpaRepository<Users, Long> {
     @Query("select user from Users user where user.id = :id")
     Optional<Users> lockById(Long id);
 
+    boolean existsByAdminIsNotNull();
+
     Optional<Users> findFirstByAccountUsername(String username);
     Optional<Users> findFirstByUserCodeOrderById(String userCode);
 }

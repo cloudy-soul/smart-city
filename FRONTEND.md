@@ -5,11 +5,11 @@ Follow [the PostgreSQL setup](README.md#run-locally) and open the Spring Boot UR
 | Entry point | Connected flow |
 | --- | --- |
 | Tourism and Education | Search and filter real directory entries or explore live OpenStreetMap results |
-| Sport events | View scheduled events, reserve available tickets, and cancel from **My bookings** |
+| Sport events | View scheduled events, reserve available tickets for Admin confirmation, and cancel from **My bookings** |
 | Jobs | View posted requirements and deadlines, and apply using an uploaded CV |
 | Business | View companies and their published announcements |
 | Account | Register or sign in, manage CVs, and see your favourites, reservations, and applications |
-| Administration | Manage catalogue entries and venue slots, review applications, publish news, and view audit history and aggregate analytics |
+| Administration | Manage catalogue entries and venue slots, make final application decisions, confirm or cancel bookings, grant Admin access, publish news, and view audit history and analytics |
 
 Record lists offer 15 or 30 rows per page. Search and filters apply before pagination. The page-size selection is remembered for each list in the current tab.
 

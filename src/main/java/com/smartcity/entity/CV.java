@@ -166,13 +166,13 @@ public class CV {
     }
 
     public void updateMetadata(String title, String description) {
-        // TODO(diagram2app): the behaviour of CV.updateMetadata() is not specified in the diagram.
-        throw new UnsupportedOperationException("CV.updateMetadata() is not implemented: behaviour not specified");
+        updateMetadata(title, description, Instant.now());
     }
 
-    public String generateLink() {
-        // TODO(diagram2app): the behaviour of CV.generateLink() is not specified in the diagram.
-        throw new UnsupportedOperationException("CV.generateLink() is not implemented: behaviour not specified");
+    public void updateMetadata(String title, String description, Instant updatedAt) {
+        this.title = title;
+        this.description = description;
+        this.lastUpdate = updatedAt;
     }
 
     @Override

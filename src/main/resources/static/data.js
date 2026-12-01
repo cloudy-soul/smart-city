@@ -36,5 +36,5 @@ export const adminSections = {
   overview:"Dashboard", analytics:"Analytics", cities:"Cities", tourism:"Tourism records",
   education:"Education records", sports:"Sport events", venues:"Venues", slots:"Venue time slots",
   jobs:"Job listings", business:"Business listings", news:"Business news",
-  bookings:"Bookings", applications:"Applications", activity:"Activity log"
+  users:"Users and roles", bookings:"Bookings", applications:"Applications", activity:"Activity log"
 };

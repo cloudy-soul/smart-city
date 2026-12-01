@@ -47,6 +47,12 @@ public class BookingController {
     @PostMapping("/{id}/cancel")
     public BookingDto cancel(@PathVariable Long id) { return service.cancel(id); }
 
+    @PostMapping("/{id}/admin-confirm")
+    public BookingDto confirmAsAdmin(@PathVariable Long id) { return service.confirmAsAdmin(id); }
+
+    @PostMapping("/{id}/admin-cancel")
+    public BookingDto cancelAsAdmin(@PathVariable Long id) { return service.cancelAsAdmin(id); }
+
     @GetMapping("/{id}")
     public BookingDto get(@PathVariable Long id) {
         return service.findById(id);
