@@ -2,6 +2,19 @@
 
 Follow [the PostgreSQL setup](README.md#run-locally) and open the Spring Boot URL. Directory entries come from PostgreSQL. OpenStreetMap places and tiles remain live and read-only. The landing map also uses a bundled geographic snapshot with attribution.
 
+## React development
+
+The editable React source is in `frontend/`. Spring Boot serves the bundled frontend at the same page URLs and API origin.
+
+```sh
+npm ci
+npm run build
+npm test
+npm run check
+```
+
+Use Node.js 24 to run the frontend tests. Run `npm run build` after changing JSX and keep the generated `src/main/resources/static/app.js` with the source change. A normal Spring Boot build uses this checked-in bundle without installing Node.js. `npm run check` verifies that the bundle matches the JSX source. Restart Spring Boot after rebuilding if it is serving copied resources from `target/classes`.
+
 | Entry point | Connected flow |
 | --- | --- |
 | Tourism and Education | Search and filter real directory entries or explore live OpenStreetMap results |

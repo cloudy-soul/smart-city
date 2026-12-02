@@ -1,0 +1,17 @@
+{
+  "name": "smart-city-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node frontend/build.mjs",
+    "check": "node frontend/build.mjs --check",
+    "test": "node --test src/test/frontend/*.test.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
