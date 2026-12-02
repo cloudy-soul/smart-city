@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,37 +33,24 @@ public class SearchService {
 
     private record Entry(Match match, String city, String category, String area, String date, String employment) {}
 
-    private volatile SearchStrategy strategy;
+    private final SearchStrategy strategy;
     private final Map<String, SearchStrategy> moduleStrategies;
-    private CompanyRepository companies;
-    private JobRepository jobs;
-    private BusinessNewsRepository news;
+    private final CompanyRepository companies;
+    private final JobRepository jobs;
+    private final BusinessNewsRepository news;
 
-    public SearchService(SearchStrategy strategy) {
-        setStrategy(strategy);
-        this.moduleStrategies = Map.of();
-    }
-
-    @Autowired
-    public SearchService(PlaceSearchStrategy places, EventSearchStrategy events, CompanyRepository companies,
-                         JobRepository jobs, BusinessNewsRepository news) {
+    public SearchService(@Qualifier("placeSearchStrategy") SearchStrategy places,
+                         @Qualifier("eventSearchStrategy") SearchStrategy events,
+                         CompanyRepository companies, JobRepository jobs, BusinessNewsRepository news) {
+        this.moduleStrategies = Map.of("tourism", places, "education", places, "venues", places, "sports", events);
         this.strategy = query -> {
             List<BaseEntity> results = new ArrayList<>(places.search(query));
             results.addAll(events.search(query));
             return results;
         };
-        this.moduleStrategies = Map.of("tourism", places, "education", places, "venues", places, "sports", events);
-        this.companies = companies;
-        this.jobs = jobs;
-        this.news = news;
-    }
-
-    public SearchStrategy getStrategy() {
-        return strategy;
-    }
-
-    public void setStrategy(SearchStrategy strategy) {
-        this.strategy = Objects.requireNonNull(strategy);
+        this.companies = Objects.requireNonNull(companies);
+        this.jobs = Objects.requireNonNull(jobs);
+        this.news = Objects.requireNonNull(news);
     }
 
     public List<BaseEntity> search(String query) {

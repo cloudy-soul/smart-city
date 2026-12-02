@@ -18,12 +18,12 @@ public final class SendGridPasswordResetDelivery implements PasswordResetDeliver
 
     @Override
     public void deliver(String email, String token) {
-        executor.execute(() -> send(email, accountPage + "?tab=reset#token=" + token));
+        executor.execute(() -> send(email, token));
     }
 
-    private void send(String email, String resetLink) {
+    private void send(String email, String token) {
         try {
-            mailer.send(email, resetLink);
+            mailer.send(email, accountPage + "?tab=reset", token);
         } catch (MessagingException | RuntimeException ex) {
             LoggerFactory.getLogger(SendGridPasswordResetDelivery.class).warn("Password reset email delivery failed.");
         }

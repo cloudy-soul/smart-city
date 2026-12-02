@@ -500,6 +500,8 @@ class PostgresWorkflowTest {
         String valid = resetInbox.take(email);
         resetRequest(email);
         String outstanding = resetInbox.take(email);
+        String tampered = (valid.startsWith("A") ? "B" : "A") + valid.substring(1);
+        mvc.perform(resetConfirmation(tampered, replacement)).andExpect(status().isBadRequest());
         mvc.perform(resetConfirmation(valid, "short")).andExpect(status().isBadRequest());
         mvc.perform(resetConfirmation(valid, replacement)).andExpect(status().isNoContent());
         mvc.perform(resetConfirmation(valid, replacement)).andExpect(status().isBadRequest());

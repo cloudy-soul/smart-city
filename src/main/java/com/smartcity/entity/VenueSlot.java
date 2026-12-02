@@ -29,9 +29,19 @@ public class VenueSlot extends BaseEntity {
     }
 
     public void schedule(Venue venue, LocalDateTime startsAt, LocalDateTime endsAt) {
+        validateInterval(startsAt, endsAt);
+        if (venue == null) {
+            throw new IllegalArgumentException("Choose a venue for the slot.");
+        }
         this.venue = venue;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
+    }
+
+    public static void validateInterval(LocalDateTime startsAt, LocalDateTime endsAt) {
+        if (startsAt == null || endsAt == null || !endsAt.isAfter(startsAt)) {
+            throw new IllegalArgumentException("The slot must end after it starts.");
+        }
     }
 
     public Venue getVenue() { return venue; }

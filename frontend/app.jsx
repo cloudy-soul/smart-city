@@ -120,19 +120,6 @@ let travelTimer;
 let walkTimer;
 let preview;
 let notice="";
-let resetToken;
-function readResetToken(){
-  const url=new URL(location.href);
-  if(!url.pathname.endsWith("/account.html")||url.searchParams.get("tab")!=="reset")return;
-  if(url.hash){
-    resetToken=new URLSearchParams(url.hash.slice(1)).get("token");
-    history.replaceState({}, "",url.pathname+url.search);
-  }
-}
-readResetToken();
-
-
-
 const directoryCities=()=>[...new Map(state.records.filter(row=>row.module==="cities").map(row=>[row.city,row])).values()].map(row=>{
   const original=cities.find(city=>city.id===row.city);
   const center=Number.isFinite(row.latitude)&&Number.isFinite(row.longitude)
@@ -158,17 +145,29 @@ function readView(){
   const url=new URL(location.href);
   const filename=url.pathname.split("/").pop().replace(/\.html$/,"");
   const name=filename===""||filename==="index"?"home":filename;
-  return {name,params:url.searchParams,city:cityById(url.searchParams.get("city")) || cityById(rememberedChoice("city")) || defaultCity()};
+  return {name,params:url.searchParams,selection:history.state?.selection??{},city:cityById(url.searchParams.get("city")) || cityById(rememberedChoice("city")) || defaultCity()};
 }
-function navigate(href,replace=false){
+function navigate(href,replace=false,selection={}){
   const url=new URL(href,location.href);
-  history[replace?"replaceState":"pushState"]({}, "",url.pathname+url.search+url.hash);
-  readResetToken();
+  history[replace?"replaceState":"pushState"]({selection}, "",url.pathname+url.search);
   dialog.close();
   render(true);
   recordNavigation(view.name);
   loadCatalog();
 }
+function selectOnClick(href,selection){
+  return event=>{
+    if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey)return;
+    event.preventDefault();
+    notice="";
+    navigate(href,false,selection);
+  };
+}
+
+function SelectionLink({to,selection,children,...props}){
+  return <Link to={to} onClick={selectOnClick(to,selection)} {...props}>{children}</Link>;
+}
+
 function notification(text){
   notice=text;
   render();
@@ -251,7 +250,7 @@ function confirmDialog(title,name,callback){
 }
 
 function accessGate(returnTo,callback,allowGuest=false){
-  pending={returnTo,callback};
+  pending={returnTo,callback,selection:view.selection};
   showDialog(allowGuest?"Explore the city":"Sign in",<div className="stack"><div className="actions">
     <Link to={path("account",{tab:"signin",returnTo})} className="action primary">Sign in</Link>
     <Link to={path("account",{tab:"register",returnTo})}>Register</Link>
@@ -340,14 +339,14 @@ function getRecord(key){
   return byId(key) || recordsFor("tourism",view.city).find(record=>record.id===key);
 }
 function recordUrl(record){
-  return path(record.module==="news"?"business":record.module,{city:record.city,record:record.id});
+  return path(record.module==="news"?"business":record.module,{city:record.city});
 }
 function ResultItems({records}){
   if(!records.length)return <p className="muted">{t("Nothing to display.")}</p>;
   return records.map(record=><article className="record" key={record.id}>
     <div><small>{t(record.category||modules[record.module]?.label||"")}</small><h3>{record.name}</h3>
       <p>{record.description||[record.venue,record.date,record.employer,record.status].filter(Boolean).join(" · ")}</p></div>
-    <Link to={recordUrl(record)}>Details</Link>
+    <SelectionLink to={recordUrl(record)} selection={{record:record.id}}>Details</SelectionLink>
   </article>);
 }
 function CatalogFilters({records,kind}){
@@ -377,7 +376,7 @@ function catalogStatus(section){
 function renderCatalog(){
   const key=view.name;
   const title=modules[key]?.label || "Search";
-  const selected=view.params.get("record");
+  const selected=view.selection.record;
   const record=selected?getRecord(selected):null;
   if(selected&&record&&record.city===view.city.id&&record.published!==false&&
       (record.module===key||key==="business"&&record.module==="news"||key==="search")){
@@ -474,7 +473,7 @@ function renderCatalog(){
   };
   if(view.params.get("mode")==="map") {
     $("map-toggle").click();
-    const selected=getRecord(view.params.get("focus"));
+    const selected=getRecord(view.selection.focus);
     if(map && selected?.city===view.city.id && hasLocation(selected)) {
       map.setView([selected.latitude,selected.longitude],17);
     }
@@ -635,6 +634,7 @@ function mapRows(records,walkable=false){
     title.textContent=record.name;
     const details=document.createElement("a");
     details.href=recordUrl(record);
+    details.addEventListener("click",selectOnClick(details.href,{record:record.id}));
     details.textContent=t("Details");
     content.append(title,document.createElement("br"),details);
     L.marker([record.latitude,record.longitude],{
@@ -764,7 +764,7 @@ function renderRecord(record,title){
         {record.module==="sports"&&!record.slotId&&<span>Reservations open after a venue slot is assigned.</span>}
         {record.module==="sports"&&record.slotId&&!record.capacity&&<span>Reservations open after capacity is confirmed.</span>}
         {record.module==="jobs"&&<Action name="apply" data-id={record.id} className="primary">Apply</Action>}
-        {hasLocation(record)&&<Link to={cityPath(view.name,{mode:"map",focus:record.id})}>View on map</Link>}
+        {hasLocation(record)&&<SelectionLink to={cityPath(view.name,{mode:"map"})} selection={{focus:record.id}}>View on map</SelectionLink>}
       </div>
     </section>
   </Page>);
@@ -822,7 +822,7 @@ async function application(record){
     if(!dialog.open||$("dialog-body").firstChild!==loading)return;
     if(!available.length){
       showDialog("Apply",<><p>Upload a PDF before applying.</p>
-        <Link to={cityPath("account",{tab:"cv",edit:"new",job:record.id})} className="action primary">Upload CV</Link></>);
+        <SelectionLink to={cityPath("account",{tab:"cv",edit:"new"})} selection={{job:record.id}} className="action primary">Upload CV</SelectionLink></>);
       return;
     }
     const schema=[input("cvId","CV","select",available.map(cv=>({value:cv.id,label:cv.title}))),input("note","Cover note","textarea")];
@@ -883,9 +883,9 @@ function renderPersonalAccount(tab){
 async function uploadCV(form){
   await submitWorkflow(form,async ()=>{
     await request("cvs/upload","POST",new FormData(form));
-    const job=view.params.get("job");
+    const job=view.selection.job;
     notice="CV uploaded.";
-    navigate(job?cityPath("jobs",{record:job}):cityPath("account",{tab:"cv"}));
+    navigate(job?cityPath("jobs"):cityPath("account",{tab:"cv"}),false,job?{record:job}:{});
   });
 }
 function PersonalNav({tab}){
@@ -923,11 +923,13 @@ function renderAccount(){
   if(tab==="forgot"||tab==="reset"){
     mountPage(<Page title="Account"><Notice>{notice}</Notice><Panel title="Reset password" form>
       {tab==="forgot"
-        ? <DataForm schema={[input("email","Email","email")]} submit="Request reset link" required={["email"]} type="forgot"/>
-        : resetToken
-          ? <DataForm schema={passwordFields.slice(1)} submit="Set new password" required={["newPassword","confirm"]} type="reset"/>
-          : <><Notice>Open the link from your password reset message.</Notice>
-            <Link to={cityPath("account",{tab:"forgot"})}>Request a reset link</Link></>}
+        ? <DataForm schema={[input("email","Email","email")]} submit="Request reset code" required={["email"]} type="forgot"/>
+        : <>
+          <Notice>Paste the one-time code from your password reset email.</Notice>
+          <DataForm schema={[input("resetCode","Reset code"),...passwordFields.slice(1)]}
+            submit="Set new password" required={["resetCode","newPassword","confirm"]} type="reset"/>
+          <Link to={cityPath("account",{tab:"forgot"})}>Request a new code</Link>
+        </>}
       <Link to={cityPath("account",{tab:"signin"})}>Back to sign in</Link>
     </Panel></Page>);
     return;
@@ -973,8 +975,7 @@ function accountSubmit(form,type){
       }
       const newPassword=data.get("newPassword");
       if(newPassword!==data.get("confirm"))throw new Error("Passwords must match.");
-      await request("account/password-reset/confirm","POST",{token:resetToken,newPassword});
-      resetToken=null;
+      await request("account/password-reset/confirm","POST",{token:data.get("resetCode").trim(),newPassword});
       state.user=null;
       notice="Password reset. Sign in with your new password.";
       navigate(cityPath("account",{tab:"signin"}),true);
@@ -1004,8 +1005,9 @@ function accountSubmit(form,type){
     state.user=await request("account/"+type,"POST",{name,email,password,student:form.elements.student?.checked===true});
     const target=accountReturn();
     const continuation=pending?.callback;
+    const selection=pending?.returnTo===target?pending.selection:{};
     pending=undefined;
-    navigate(target);
+    navigate(target,false,selection);
     if(continuation)continuation();
   });
 }
@@ -1408,7 +1410,7 @@ document.addEventListener("keydown",event=>{
   if(!key||view.name!=="city"||dialog.open||event.target.closest?.("input,select,textarea,button,[contenteditable]"))return;
   event.preventDefault();walk(key);
 });
-window.addEventListener("popstate",()=>{readResetToken();dialog.close();notice="";render(true);recordNavigation(view.name);loadCatalog();});
+window.addEventListener("popstate",()=>{dialog.close();notice="";render(true);recordNavigation(view.name);loadCatalog();});
 change(lang());
 recordNavigation(view.name);
 request("account").then(user=>{state.user=user;render();}).catch(()=>{}).finally(()=>loadCatalog());

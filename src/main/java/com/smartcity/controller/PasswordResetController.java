@@ -27,7 +27,7 @@ public class PasswordResetController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public ResetReceipt request(@Valid @RequestBody ResetRequest body) {
         auth.requestPasswordReset(body.email());
-        return new ResetReceipt("If an account exists for that address, a reset link will be sent.");
+        return new ResetReceipt("If an account exists for that address, a reset code will be sent.");
     }
 
     @PostMapping("/confirm")

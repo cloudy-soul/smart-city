@@ -33,17 +33,18 @@ public class VenueSlotService {
     }
 
     public VenueSlotDto save(Long id, VenueSlotDto dto) {
-        if (!dto.endsAt().isAfter(dto.startsAt())) {
-            throw new IllegalArgumentException("The slot must end after it starts.");
-        }
+        VenueSlot.validateInterval(dto.startsAt(), dto.endsAt());
         Venue venue = venues.lockById(dto.venueId())
                 .orElseThrow(() -> new NotFoundException("Venue not found."));
-        VenueSlot slot = id == null ? new VenueSlot(venue, dto.startsAt(), dto.endsAt()) : lock(id);
+        VenueSlot slot = id == null ? null : lock(id);
         if (id != null && events.existsBySlotId(id)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The slot is linked to an event.");
         }
         if (slots.overlaps(dto.venueId(), id == null ? 0L : id, dto.startsAt(), dto.endsAt())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The venue already has a slot during that time.");
+        }
+        if (slot == null) {
+            return toDto(slots.save(new VenueSlot(venue, dto.startsAt(), dto.endsAt())));
         }
         slot.schedule(venue, dto.startsAt(), dto.endsAt());
         return toDto(slots.save(slot));

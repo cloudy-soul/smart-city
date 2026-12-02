@@ -90,7 +90,7 @@ public class AuthService {
     }
 
     private static IllegalArgumentException invalidReset() {
-        return new IllegalArgumentException("This password reset link is invalid or has expired.");
+        return new IllegalArgumentException("This password reset code is invalid or has expired.");
     }
 
     private static String hash(String rawToken) {

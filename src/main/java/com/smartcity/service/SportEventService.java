@@ -8,7 +8,6 @@ import com.smartcity.exception.NotFoundException;
 import com.smartcity.repository.SportEventRepository;
 import com.smartcity.repository.VenueRepository;
 import com.smartcity.repository.VenueSlotRepository;
-import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,9 +62,6 @@ public class SportEventService {
     }
 
     private void apply(SportEvent event, SportEventDto dto) {
-        if (!(dto.ticketPrice() >= 0 && dto.ticketPrice() <= 9999999999.99)) {
-            throw new IllegalArgumentException("Enter a valid nonnegative ticket price.");
-        }
         VenueSlot slot = dto.slotId() == null ? event.getSlot() : slots.lockById(dto.slotId())
                 .orElseThrow(() -> new NotFoundException("Venue slot not found."));
         if (slot == null && (dto.eventDate() == null || dto.venueId() == null)) {
@@ -74,23 +70,9 @@ public class SportEventService {
         Venue venue = slot == null ? venueRepository.findById(dto.venueId())
                 .orElseThrow(() -> new NotFoundException("Venue not found.")) : slot.getVenue();
         int capacity = dto.ticketCapacity() == null ? event.getTicketCapacity() : dto.ticketCapacity();
-        if (capacity < event.getReservedTickets()
-                || (slot == null && capacity != 0) || (slot != null && capacity > venue.getCapacity())) {
-            throw new IllegalArgumentException("Ticket capacity must accommodate existing reservations and fit the scheduled venue.");
-        }
-        if (slot != null && BigDecimal.valueOf(dto.ticketPrice()).stripTrailingZeros().scale() > 2) {
-            throw new IllegalArgumentException("Enter a ticket price with at most two decimal places.");
-        }
-        if (event.getReservedTickets() != 0 && !event.getSlot().getId().equals(slot.getId())) {
-            throw new IllegalArgumentException("Cancel active reservations before rescheduling the event.");
-        }
+        event.schedule(slot, venue, dto.eventDate(), dto.ticketPrice(), capacity);
         event.setTitle(dto.title());
         event.setDescription(dto.description());
-        event.setTicketPrice(dto.ticketPrice());
-        event.setVenue(venue);
-        event.setEventDate(slot == null ? dto.eventDate() : slot.getStartsAt());
-        event.setSlot(slot);
-        event.setTicketCapacity(capacity);
     }
 
     private SportEventDto toDto(SportEvent event) {

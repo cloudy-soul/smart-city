@@ -79,4 +79,32 @@ class SportEventTest {
         Validator v = Validation.buildDefaultValidatorFactory().getValidator();
         assertFalse(v.validate(o).isEmpty());
     }
+    @Test
+    void ticketOperationsPreserveCapacityOnFailure() {
+        SportEvent event = sample();
+        var venue = event.getVenue();
+        venue.setCapacity(4);
+        var slot = new VenueSlot(venue, event.getEventDate(), event.getEventDate().plusHours(2));
+        event.schedule(slot, null, null, 1.0, 4);
+        event.reserveTickets(2);
+
+        assertThrows(IllegalArgumentException.class, () -> event.setTicketCapacity(1));
+        assertThrows(IllegalArgumentException.class, () -> event.setTicketCapacity(5));
+        var otherSlot = new VenueSlot(venue, event.getEventDate().plusDays(1), event.getEventDate().plusDays(1).plusHours(2));
+        assertThrows(IllegalArgumentException.class, () -> event.schedule(otherSlot, null, null, 1.0, 4));
+        assertSame(slot, event.getSlot());
+        assertThrows(IllegalArgumentException.class, () -> event.reserveTickets(-1));
+        assertThrows(SportEvent.CapacityConflict.class, () -> event.reserveTickets(3));
+        assertThrows(SportEvent.CapacityConflict.class, () -> event.releaseTickets(3));
+        assertEquals(2, event.getReservedTickets());
+
+        event.releaseTickets(2);
+        assertEquals(4, event.availableTickets());
+    }
+    @Test
+    void unscheduledEventCannotOpenTicketInventory() {
+        SportEvent event = sample();
+        assertThrows(IllegalArgumentException.class, () -> event.setTicketCapacity(1));
+        assertEquals(0, event.availableTickets());
+    }
 }

@@ -24,6 +24,8 @@ Use Node.js 24 to run the frontend tests. Run `npm run build` after changing JSX
 | Account | Register or sign in, manage CVs, and see your favourites, reservations, and applications |
 | Administration | Manage student records, catalogue entries and venue slots, make final application decisions, confirm or cancel bookings, grant Admin access, publish news, and view audit history and analytics |
 
+The catalogue keeps selected records, map focus, and the return from a CV upload in browser history state. Back, Forward, and reload can restore that state in the same tab. A copied catalogue URL opens the list for that city. API requests still use the resource identifiers required by the backend, which checks authentication and record ownership.
+
 Record lists offer 15 or 30 rows per page. Search and filters apply before pagination. The page-size selection is remembered for each list in the current tab.
 
 A PostgreSQL-backed account is required for personal workflows. Select **Student account** during registration if you want to manage CVs and apply. An application keeps its original PDF. See the setup guide for provisioning the first administrator through PostgreSQL.

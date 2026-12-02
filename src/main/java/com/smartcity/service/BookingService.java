@@ -80,9 +80,6 @@ public class BookingService {
         if (event.getSlot() == null || !event.getEventDate().isAfter(now)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Reservations are closed for this event.");
         }
-        if (quantity > event.availableTickets()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only " + event.availableTickets() + " tickets are available.");
-        }
         event.reserveTickets(quantity);
         Booking booking = new Booking(now, BookingStatus.PENDING);
         booking.reserve(event, user, quantity, BigDecimal.valueOf(event.getTicketPrice()).setScale(2, RoundingMode.HALF_UP));

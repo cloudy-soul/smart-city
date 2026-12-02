@@ -115,7 +115,7 @@ Set these variables in the application environment or deployment secret store, t
 
 A localhost reset link opens the app on the same device. Load any local environment file into the shell before starting Spring Boot.
 
-The application uses `smtp.sendgrid.net:587`, authenticates as `apikey`, and requires STARTTLS. Allow outbound TCP 587 from the deployment. Reset messages disable click and open tracking. The token is carried in the page URL fragment, and the existing reset screen removes it from the address bar. Delivery is disabled by default, so local tests can use the private test adapter.
+The application uses `smtp.sendgrid.net:587`, authenticates as `apikey`, and requires STARTTLS. Allow outbound TCP 587 from the deployment. Reset messages disable click and open tracking. The link opens the reset form. Paste the separate one-time code from the email into the form. The code is submitted in the request body. Delivery is disabled by default, so local tests can use the private test adapter.
 
 ### OOP and design patterns
 

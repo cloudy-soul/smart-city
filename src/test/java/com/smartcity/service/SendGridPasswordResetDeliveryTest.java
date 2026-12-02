@@ -12,7 +12,7 @@ import static org.mockito.Mockito.*;
 
 class SendGridPasswordResetDeliveryTest {
     @Test
-    void sendsResetLinkWithTrackingDisabled() throws Exception {
+    void sendsTokenFreeLinkAndSeparateCodeWithTrackingDisabled() throws Exception {
         var sender = mock(JavaMailSender.class);
         var message = new MimeMessage(Session.getInstance(new Properties()));
         when(sender.createMimeMessage()).thenReturn(message);
@@ -26,7 +26,8 @@ class SendGridPasswordResetDeliveryTest {
         assertThat(message.getFrom()[0].toString()).isEqualTo("support@example.test");
         assertThat(message.getAllRecipients()[0].toString()).isEqualTo("resident@example.test");
         assertThat(message.getContent().toString())
-                .contains("https://smartcity.example.test/account.html?tab=reset#token=test-token", "30 minutes");
+                .contains("https://smartcity.example.test/account.html?tab=reset", "Reset code: test-token", "30 minutes")
+                .doesNotContain("#token=", "?token=");
         assertThat(message.getHeader("X-SMTPAPI", null)).contains(
                 "\"clicktrack\":{\"settings\":{\"enable\":0}}",
                 "\"opentrack\":{\"settings\":{\"enable\":0}}");
