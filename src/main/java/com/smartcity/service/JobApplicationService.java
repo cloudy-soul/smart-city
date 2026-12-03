@@ -5,6 +5,7 @@ import com.smartcity.entity.CV;
 import com.smartcity.entity.Job;
 import com.smartcity.entity.JobApplication;
 import com.smartcity.enums.ApplicationStatus;
+import com.smartcity.enums.Role;
 import com.smartcity.exception.NotFoundException;
 import com.smartcity.repository.CVRepository;
 import com.smartcity.repository.JobApplicationRepository;
@@ -38,26 +39,35 @@ public class JobApplicationService {
 
     @Transactional(readOnly = true)
     public List<JobApplicationDto> findAll() {
-        return repository.findAll().stream().map(this::toDto).toList();
+        var actor = resident.requireJobReviewer();
+        var rows = actor.hasRole(Role.ROLE_SUPER_ADMIN) ? repository.findAll()
+                : repository.findByJobEmployerId(actor.getId());
+        return rows.stream().map(this::toDto).toList();
     }
 
     @Transactional(readOnly = true)
     public JobApplicationDto findById(Long id) {
-        return toDto(load(id));
+        var actor = resident.requireJobReviewer();
+        var application = load(id);
+        resident.requireJobAccess(actor, application.getJob());
+        return toDto(application);
     }
 
     public JobApplicationDto create(JobApplicationDto dto) {
+        resident.requireSuperAdmin();
         JobApplication e = toEntity(dto);
         return toDto(repository.save(e));
     }
 
     public JobApplicationDto update(Long id, JobApplicationDto dto) {
+        resident.requireSuperAdmin();
         JobApplication e = loadLegacy(id);
         apply(e, dto, true);
         return toDto(repository.save(e));
     }
 
     public void delete(Long id) {
+        resident.requireSuperAdmin();
         repository.delete(loadLegacy(id));
     }
 
@@ -70,6 +80,9 @@ public class JobApplicationService {
     public JobApplicationDto submit(Long jobId, Long cvId, String note) {
         var user = resident.requireStudent();
         Job job = jobRepository.lockById(jobId).orElseThrow(() -> new NotFoundException("Job not found."));
+        if (job.isClosed()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This job is closed to applications.");
+        }
         if (job.getApplicationDeadline() != null
                 && job.getApplicationDeadline().isBefore(LocalDate.now(ZoneId.of("Africa/Casablanca")))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The application deadline has passed.");
@@ -86,7 +99,15 @@ public class JobApplicationService {
     }
 
     public JobApplicationDto updateStatus(Long id, ApplicationStatus status) {
+        var actor = resident.requireJobReviewer();
         JobApplication application = lock(id);
+        if (application.getJob() != null) {
+            var job = jobRepository.lockById(application.getJob().getId())
+                    .orElseThrow(() -> new NotFoundException("Job not found."));
+            resident.requireJobAccess(actor, job);
+        } else {
+            resident.requireJobAccess(actor, null);
+        }
         application.updateStatus(status);
         return toDto(application);
     }
@@ -128,10 +149,12 @@ public class JobApplicationService {
     }
 
     private JobApplicationDto toDto(JobApplication e) {
+        var applicant = e.getUser();
         return new JobApplicationDto(e.getId(),
                 e.getApplicationDate(),
                 e.getJob() == null ? null : e.getJob().getId(),
                 e.getCV() == null ? null : e.getCV().getId(),
-                e.getUser() == null ? null : e.getUser().getId(), e.getCoverNote(), e.getStatus(), e.isSampleSubmission());
+                applicant == null ? null : applicant.getId(), e.getCoverNote(), e.getStatus(), e.isSampleSubmission(),
+                applicant == null ? null : (applicant.getFirstname() + " " + applicant.getLastname()).strip());
     }
 }

@@ -1,6 +1,8 @@
 package com.smartcity.service;
 
 import com.smartcity.entity.Users;
+import com.smartcity.entity.Job;
+import com.smartcity.enums.Role;
 import com.smartcity.repository.UsersRepository;
 import com.smartcity.security.AccountPrincipal;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -40,10 +42,37 @@ public class CurrentResident {
 
     public Users requireAdmin() {
         Users user = require();
-        if (user.getAdmin() == null) {
+        if (!user.isAdministrator()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator access required.");
         }
         return user;
+    }
+
+    public Users requireSuperAdmin() {
+        Users user = require();
+        if (!user.hasRole(Role.ROLE_SUPER_ADMIN)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Super administrator access required.");
+        }
+        return user;
+    }
+
+    public Users requireJobReviewer() {
+        Users user = require();
+        if (!user.hasRole(Role.ROLE_SUPER_ADMIN) && !user.hasRole(Role.ROLE_EMPLOYER)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Employer or super administrator access required.");
+        }
+        return user;
+    }
+
+    public boolean canManageJob(Users user, Job job) {
+        return user.hasRole(Role.ROLE_SUPER_ADMIN) || (user.hasRole(Role.ROLE_EMPLOYER)
+                && job != null && job.getEmployer() != null && user.getId().equals(job.getEmployer().getId()));
+    }
+
+    public void requireJobAccess(Users user, Job job) {
+        if (!canManageJob(user, job)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This job is assigned to another employer.");
+        }
     }
 
     public Users requireStudent() {

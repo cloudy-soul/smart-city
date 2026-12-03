@@ -97,7 +97,7 @@ class PostgresWorkflowTest {
 
     @Test
     void migrationsStartAndSeedIsRepeatable() throws Exception {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("13");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("15");
         flyway.migrate();
         assertThat(jdbc.queryForObject("select count(*) from " + SCHEMA + ".userses where user_code = ?",
                 Long.class, "casablanca-demo-resident")).isEqualTo(1);
@@ -183,21 +183,23 @@ class PostgresWorkflowTest {
 
     @Test
     void rejectedApplicationIsTerminalAndMalformedStatusIsBadRequest() throws Exception {
-        long application = idOf(mvc.perform(post("/api/job_applications").contentType(MediaType.APPLICATION_JSON)
+        var superAdmin = registerAccount();
+        provisionRole(superAdmin, 5);
+        long application = idOf(mvc.perform(post("/api/job_applications").session(superAdmin).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"applicationDate\":\"2026-01-01T00:00:00Z\"}"))
                 .andExpect(status().isCreated()).andReturn(), false);
         String url = "/api/job_applications/" + application + "/status";
         for (String payload : List.of("{}", "{\"status\":1}", "{\"status\":\"REVIEWED\"}")) {
-            mvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON).content(payload))
+            mvc.perform(patch(url).session(superAdmin).contentType(MediaType.APPLICATION_JSON).content(payload))
                     .andExpect(status().isBadRequest());
         }
-        mvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"PENDING\"}"))
+        mvc.perform(patch(url).session(superAdmin).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"PENDING\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
         for (int attempt = 0; attempt < 2; attempt++) {
-            mvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"REJECTED\"}"))
+            mvc.perform(patch(url).session(superAdmin).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"REJECTED\"}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("REJECTED"));
         }
-        mvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"PENDING\"}"))
+        mvc.perform(patch(url).session(superAdmin).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"PENDING\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("from REJECTED to PENDING")));
         assertThat(jdbc.queryForObject("select status from job_applications where id = ?", String.class, application))
@@ -256,25 +258,19 @@ class PostgresWorkflowTest {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING")).andReturn(), false);
         mvc.perform(post("/api/job_applications/submissions").session(resident(false)).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isConflict());
-        mvc.perform(patch("/api/job_applications/" + application + "/status").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"ACCEPTED\"}"))
+        var reviewer = registerAccount();
+        provisionRole(reviewer, 5);
+        mvc.perform(patch("/api/job_applications/" + application + "/status").session(reviewer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACCEPTED\"}"))
                 .andExpect(status().isOk());
-        mvc.perform(patch("/api/job_applications/" + application + "/status")
+        mvc.perform(patch("/api/job_applications/" + application + "/status").session(reviewer)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"REJECTED\"}"))
                 .andExpect(status().isConflict());
         String review = "/api/cvs/" + cv + "/review";
-        mvc.perform(get(review).session(resident(true))).andExpect(status().isForbidden());
-        var reviewer = resident(true);
-        Long reviewerId = principal(reviewer).id();
-        Long adminId = jdbc.queryForObject("insert into admins(adminid, authorization_level) values (?,1) returning id",
-                Long.class, reviewerId);
-        jdbc.update("update userses set admin_id = ? where id = ?", adminId, reviewerId);
-        try {
-            mvc.perform(get(review).session(reviewer)).andExpect(status().isOk()).andExpect(content().bytes(contents));
-        } finally {
-            jdbc.update("update userses set admin_id = null where id = ?", reviewerId);
-            jdbc.update("delete from admins where id = ?", adminId);
-        }
+        var admin = registerAccount();
+        provisionAdmin(admin);
+        mvc.perform(get(review).session(admin)).andExpect(status().isForbidden());
+        mvc.perform(get(review).session(reviewer)).andExpect(status().isOk()).andExpect(content().bytes(contents));
         mvc.perform(get("/api/job_applications/mine").session(resident(false))).andExpect(jsonPath("$[0].status").value("ACCEPTED"))
                 .andExpect(jsonPath("$[0].coverNote").value("Sample portfolio attached"));
         assertThat(jdbc.queryForObject("select c_v_id from " + SCHEMA + ".job_applications where id = ?", Long.class, application))
@@ -334,7 +330,9 @@ class PostgresWorkflowTest {
                 .andExpect(jsonPath("$[0].module").value("tourism")).andExpect(jsonPath("$[0].recordId").value(place));
         mvc.perform(delete(route).session(second)).andExpect(status().isNoContent());
         mvc.perform(get("/api/favourites").session(second)).andExpect(content().json("[]"));
-        mvc.perform(get("/api/audit_history")).andExpect(status().isOk())
+        var auditor = registerAccount();
+        provisionAdmin(auditor);
+        mvc.perform(get("/api/audit_history").session(auditor)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.resource == 'favourites')].operation")
                         .value(org.hamcrest.Matchers.containsInAnyOrder("INSERT", "DELETE")));
     }
@@ -567,21 +565,23 @@ class PostgresWorkflowTest {
 
     @Test
     void auditHistorySupportsBoundedNonoverlappingPages() throws Exception {
-        var complete = json.readTree(mvc.perform(get("/api/audit_history").param("limit", "4"))
+        var auditor = registerAccount();
+        provisionAdmin(auditor);
+        var complete = json.readTree(mvc.perform(get("/api/audit_history").session(auditor).param("limit", "4"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
         assertThat(complete.size()).isEqualTo(4);
-        var next = json.readTree(mvc.perform(get("/api/audit_history").param("limit", "2").param("offset", "2"))
+        var next = json.readTree(mvc.perform(get("/api/audit_history").session(auditor).param("limit", "2").param("offset", "2"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
         assertThat(next.size()).isEqualTo(2);
         assertThat(next.get(0).path("id")).isEqualTo(complete.get(2).path("id"));
         assertThat(next.get(1).path("id")).isEqualTo(complete.get(3).path("id"));
-        mvc.perform(get("/api/audit_history").param("query", "CITIES").param("operation", "INSERT").param("limit", "15"))
+        mvc.perform(get("/api/audit_history").session(auditor).param("query", "CITIES").param("operation", "INSERT").param("limit", "15"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].resource").value("cities"))
                 .andExpect(jsonPath("$[0].operation").value("INSERT"));
-        mvc.perform(get("/api/audit_history").param("query", "no-matching-activity-query").param("limit", "30"))
+        mvc.perform(get("/api/audit_history").session(auditor).param("query", "no-matching-activity-query").param("limit", "30"))
                 .andExpect(status().isOk()).andExpect(content().json("[]"));
-        mvc.perform(get("/api/audit_history").param("limit", "101")).andExpect(status().isBadRequest());
-        mvc.perform(get("/api/audit_history").param("offset", "-1")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/audit_history").session(auditor).param("limit", "101")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/audit_history").session(auditor).param("offset", "-1")).andExpect(status().isBadRequest());
     }
 
     @Test
@@ -595,6 +595,98 @@ class PostgresWorkflowTest {
                         .param("city", "Casablanca").param("category", "Sport event"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].module").value("sports"));
         mvc.perform(get("/api/search").param("q", "Basketball").param("module", "sports").param("category", "Culture"))
+                .andExpect(status().isOk()).andExpect(content().json("[]"));
+    }
+
+    @Test
+    void jobReviewAndListingChangesAreScopedToTheAssignedEmployer() throws Exception {
+        MockMvc secure = MockMvcBuilders.webAppContextSetup(web).apply(springSecurity()).build();
+        var admin = registerAccount();
+        var owner = registerAccount();
+        var other = registerAccount();
+        var superAdmin = registerAccount();
+        provisionAdmin(admin);
+        provisionRole(other, 4);
+        provisionRole(superAdmin, 5);
+        String grant = "/api/admin-users/" + principal(owner).id() + "/grant-employer";
+        secure.perform(post(grant).session(admin).with(csrf())).andExpect(status().isForbidden());
+        long company = idOf(secure.perform(get("/api/companies")).andReturn(), true);
+        secure.perform(post(grant).session(superAdmin).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("companyId", company))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.employer").value(true))
+                .andExpect(jsonPath("$.employerCompanyId").value(company));
+        String body = """
+                {"title":"Employer-owned job","description":"Test","industry":"Technology",
+                 "employmentType":"Full-time","salary":3000}
+                """;
+        long directlyPosted = idOf(secure.perform(post("/api/jobs").session(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.companyId").value(company)).andReturn(), false);
+        secure.perform(delete("/api/jobs/" + directlyPosted).session(owner).with(csrf()))
+                .andExpect(status().isNoContent());
+        var wrongCompany = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(body);
+        wrongCompany.put("companyId", company + 1);
+        secure.perform(post("/api/jobs").session(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(wrongCompany.toString()))
+                .andExpect(status().isBadRequest());
+        var assignedBody = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(body);
+        assignedBody.put("employerId", principal(owner).id());
+        long job = idOf(secure.perform(post("/api/jobs").session(admin).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(assignedBody.toString()))
+                .andExpect(status().isCreated()).andReturn(), false);
+        String jobUrl = "/api/jobs/" + job;
+        secure.perform(get(jobUrl)).andExpect(status().isOk()).andExpect(jsonPath("$.employerId").doesNotExist());
+        secure.perform(get("/api/jobs/manage").session(owner)).andExpect(jsonPath("$[0]").value(job));
+        secure.perform(put(jobUrl).session(admin).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        secure.perform(delete(jobUrl).session(other).with(csrf())).andExpect(status().isForbidden());
+        secure.perform(put(jobUrl).session(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(body.replace("Employer-owned job", "Updated listing")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Updated listing"));
+        long otherJob = idOf(secure.perform(post("/api/jobs").session(other).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn(), false);
+        secure.perform(delete("/api/jobs/" + otherJob).session(other).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        var applicant = registerAccount(true);
+        byte[] bytes = "%PDF-1.4\n% Employer test CV\n%%EOF\n".getBytes(StandardCharsets.US_ASCII);
+        long cv = idOf(mvc.perform(multipart("/api/cvs/upload")
+                        .file(new MockMultipartFile("file", "employer-test.pdf", "application/pdf", bytes)).session(applicant)
+                        .param("title", "Employer test CV")).andExpect(status().isCreated()).andReturn(), false);
+        String submission = json.writeValueAsString(Map.of("jobId", job, "cvId", cv));
+        long application = idOf(secure.perform(post("/api/job_applications/submissions").session(applicant).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(submission))
+                .andExpect(status().isCreated()).andReturn(), false);
+        String applicationUrl = "/api/job_applications/" + application;
+        String reviewUrl = "/api/cvs/" + cv + "/review";
+        String decision = "{\"status\":\"ACCEPTED\"}";
+        secure.perform(get("/api/job_applications").session(admin)).andExpect(status().isForbidden());
+        secure.perform(get("/api/job_applications").session(other)).andExpect(content().json("[]"));
+        secure.perform(get("/api/job_applications").session(owner)).andExpect(jsonPath("$[0].id").value(application))
+                .andExpect(jsonPath("$[0].applicantName").value("Account"));
+        secure.perform(get(applicationUrl).session(other)).andExpect(status().isForbidden());
+        secure.perform(get(reviewUrl).session(admin)).andExpect(status().isForbidden());
+        secure.perform(get(reviewUrl).session(other)).andExpect(status().isNotFound());
+        secure.perform(get(reviewUrl).session(owner)).andExpect(status().isOk()).andExpect(content().bytes(bytes));
+        secure.perform(get(reviewUrl).session(superAdmin)).andExpect(status().isOk());
+        for (var denied : List.of(admin, other, applicant)) {
+            secure.perform(patch(applicationUrl + "/status").session(denied).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content(decision))
+                    .andExpect(status().isForbidden());
+        }
+        secure.perform(get(applicationUrl).session(superAdmin)).andExpect(jsonPath("$.status").value("PENDING"));
+        secure.perform(patch(applicationUrl + "/status").session(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(decision))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACCEPTED"));
+        secure.perform(get("/api/job_applications/mine").session(applicant))
+                .andExpect(jsonPath("$[?(@.id == " + application + ")].status").value(org.hamcrest.Matchers.contains("ACCEPTED")));
+        secure.perform(patch(jobUrl + "/close").session(superAdmin).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.closed").value(true));
+        secure.perform(post("/api/job_applications/submissions").session(applicant).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(submission))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value("This job is closed to applications."));
+        secure.perform(get("/api/audit_history").session(admin).param("query", "job_applications"))
                 .andExpect(status().isOk()).andExpect(content().json("[]"));
     }
 
@@ -615,6 +707,13 @@ class PostgresWorkflowTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"eventId\":"+event+",\"quantity\":2}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("PENDING")).andReturn(), false);
         String path = "/api/bookings/" + booking;
+        mvc.perform(get("/api/bookings").session(second)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == " + booking + ")].bookerName")
+                        .value(org.hamcrest.Matchers.contains("Demo Resident")))
+                .andExpect(jsonPath("$[?(@.id == " + booking + ")].bookerEmail")
+                        .value(org.hamcrest.Matchers.contains("resident@example.invalid")));
+        mvc.perform(get("/api/bookings/mine").session(resident(false))).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].bookerEmail").doesNotExist());
         mvc.perform(post(path + "/admin-confirm").session(resident(false))).andExpect(status().isForbidden());
         mvc.perform(post(path + "/admin-confirm").session(second))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONFIRMED"));
@@ -740,6 +839,35 @@ class PostgresWorkflowTest {
         assertThat(resetInbox.take(email)).isNotNull();
     }
 
+    @Test
+    void tabsSharingOneCookieKeepSeparateAccountsAndSignOutIndependently() throws Exception {
+        MockMvc secure = MockMvcBuilders.webAppContextSetup(web).apply(springSecurity()).build();
+        String header = com.smartcity.security.TabSecurityContextRepository.TAB_HEADER;
+        String firstTab = "a".repeat(32);
+        String secondTab = "b".repeat(32);
+        String firstEmail = UUID.randomUUID() + "@example.test";
+        String secondEmail = UUID.randomUUID() + "@example.test";
+        var session = new MockHttpSession();
+        for (var account : Map.of(firstTab, firstEmail, secondTab, secondEmail).entrySet()) {
+            secure.perform(post("/api/account/register").session(session).header(header, account.getKey()).with(csrf())
+                            .with(request -> { request.setRemoteAddr("192.0.2.21"); return request; })
+                            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
+                                    Map.of("name", "Tab account", "email", account.getValue(), "password", "tab account password"))))
+                    .andExpect(status().isCreated());
+        }
+        secure.perform(get("/api/account").session(session).header(header, firstTab))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(firstEmail));
+        secure.perform(get("/api/account").session(session).header(header, secondTab))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(secondEmail));
+        secure.perform(get("/api/account").session(session)).andExpect(status().isUnauthorized());
+        secure.perform(get("/api/account").session(session).header(header, "invalid")).andExpect(status().isUnauthorized());
+        secure.perform(post("/api/account/signout").session(session).header(header, secondTab).with(csrf()))
+                .andExpect(status().isNoContent());
+        secure.perform(get("/api/account").session(session).header(header, secondTab)).andExpect(status().isUnauthorized());
+        secure.perform(get("/api/account").session(session).header(header, firstTab))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(firstEmail));
+    }
+
     private MockHttpSession securedStudent(MockMvc secure, String email, String password) throws Exception {
         var csrfResponse = secure.perform(get("/api/account/csrf")).andExpect(status().isOk()).andReturn();
         var session = (MockHttpSession) csrfResponse.getRequest().getSession(false);
@@ -758,6 +886,10 @@ class PostgresWorkflowTest {
         return (com.smartcity.security.AccountPrincipal) context.getAuthentication().getPrincipal();
     }
 
+    private void provisionRole(MockHttpSession session, int role) {
+        jdbc.update("insert into users_roles(users_id, roles) values (?, ?)", principal(session).id(), role);
+    }
+
     private void provisionAdmin(MockHttpSession session) {
         Long user = principal(session).id();
         Long admin = jdbc.queryForObject("insert into admins(adminid, authorization_level) values (?,1) returning id",
@@ -766,10 +898,14 @@ class PostgresWorkflowTest {
     }
 
     private MockHttpSession registerAccount() throws Exception {
+        return registerAccount(false);
+    }
+
+    private MockHttpSession registerAccount(boolean student) throws Exception {
         var result = mvc.perform(post("/api/account/register").contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"name":"Account","email":"%s@example.test","password":"test account password"}
-                        """.formatted(UUID.randomUUID()))).andExpect(status().isCreated()).andReturn();
+                        {"name":"Account","email":"%s@example.test","password":"test account password","student":%s}
+                        """.formatted(UUID.randomUUID(), student))).andExpect(status().isCreated()).andReturn();
         return (MockHttpSession) result.getRequest().getSession(false);
     }
 

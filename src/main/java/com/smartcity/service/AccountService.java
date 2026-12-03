@@ -147,8 +147,9 @@ public class AccountService {
 
     private Profile profile(Users user) {
         return new Profile((user.getFirstname() + " " + user.getLastname()).strip(), user.getEmail(),
-                user.isActiveStudent(), user.getAdmin() != null, user.getPhone(), user.getCountry(),
-                user.getCity(), user.getRegion(), user.getAddress(), user.getNationality(), user.getBirthday(), user.getZipcode());
+                user.isActiveStudent(), user.isAdministrator(), user.getPhone(), user.getCountry(),
+                user.getCity(), user.getRegion(), user.getAddress(), user.getNationality(), user.getBirthday(), user.getZipcode(),
+                user.hasRole(com.smartcity.enums.Role.ROLE_EMPLOYER), user.hasRole(com.smartcity.enums.Role.ROLE_SUPER_ADMIN));
     }
 
 }

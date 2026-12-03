@@ -3,7 +3,6 @@ package com.smartcity.service;
 import com.smartcity.dto.UsersDto;
 import com.smartcity.entity.Admin;
 import com.smartcity.entity.Booking;
-import com.smartcity.entity.JobApplication;
 import com.smartcity.entity.OnlineSession;
 import com.smartcity.entity.Students;
 import com.smartcity.entity.Tourists;
@@ -11,7 +10,6 @@ import com.smartcity.entity.Users;
 import com.smartcity.exception.NotFoundException;
 import com.smartcity.repository.AdminRepository;
 import com.smartcity.repository.BookingRepository;
-import com.smartcity.repository.JobApplicationRepository;
 import com.smartcity.repository.OnlineSessionRepository;
 import com.smartcity.repository.StudentsRepository;
 import com.smartcity.repository.TouristsRepository;
@@ -30,16 +28,14 @@ public class UsersService {
     private final AdminRepository adminRepository;
     private final OnlineSessionRepository onlineSessionRepository;
     private final BookingRepository bookingRepository;
-    private final JobApplicationRepository jobApplicationRepository;
     private final TouristsRepository touristsRepository;
 
-    public UsersService(UsersRepository repository, StudentsRepository studentsRepository, AdminRepository adminRepository, OnlineSessionRepository onlineSessionRepository, BookingRepository bookingRepository, JobApplicationRepository jobApplicationRepository, TouristsRepository touristsRepository) {
+    public UsersService(UsersRepository repository, StudentsRepository studentsRepository, AdminRepository adminRepository, OnlineSessionRepository onlineSessionRepository, BookingRepository bookingRepository, TouristsRepository touristsRepository) {
         this.repository = repository;
         this.studentsRepository = studentsRepository;
         this.adminRepository = adminRepository;
         this.onlineSessionRepository = onlineSessionRepository;
         this.bookingRepository = bookingRepository;
-        this.jobApplicationRepository = jobApplicationRepository;
         this.touristsRepository = touristsRepository;
     }
 
@@ -88,9 +84,6 @@ public class UsersService {
         return bookingRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("Booking " + id + " does not exist"));
     }
 
-    private JobApplication findJobApplication(Long id) {
-        return jobApplicationRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("JobApplication " + id + " does not exist"));
-    }
 
     private Tourists findTourists(Long id) {
         return touristsRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("Tourists " + id + " does not exist"));
@@ -124,11 +117,8 @@ public class UsersService {
             dto.bookingsIds().stream().map(this::findBooking)
                     .filter(booking -> booking.getEvent() == null).forEach(e::addBooking);
         }
-        if (dto.jobApplicationsIds() != null) {
-            e.getJobApplications().stream().filter(application -> !application.isSampleSubmission())
-                    .toList().forEach(e::removeJobApplication);
-            dto.jobApplicationsIds().stream().map(this::findJobApplication)
-                    .filter(application -> !application.isSampleSubmission()).forEach(e::addJobApplication);
+        if (dto.jobApplicationsIds() != null && !dto.jobApplicationsIds().isEmpty()) {
+            throw new IllegalArgumentException("Application ownership cannot be changed through user records.");
         }
         e.setTourists(dto.touristsId() == null ? null : findTourists(dto.touristsId()));
     }
@@ -152,7 +142,7 @@ public class UsersService {
                 e.getAdmin() == null ? null : e.getAdmin().getId(),
                 e.getOnlineSession() == null ? null : e.getOnlineSession().getId(),
                 e.getBookings().stream().map(Booking::getId).toList(),
-                e.getJobApplications().stream().map(JobApplication::getId).toList(),
+                List.of(),
                 e.getTourists() == null ? null : e.getTourists().getId());
     }
 }

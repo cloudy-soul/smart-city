@@ -15,6 +15,6 @@ export const adminColumns = {
   news:["name","business","date","published"],
   venues:["name","category","city","capacity"],slots:["name","venue","start","end"],
   sports:["name","venue","date","schedule","availability"],
-  bookings:["name","owner","quantity","total","status"],applications:["name","owner","cv","date","status"],
+  bookings:["name","bookerName","bookerEmail","quantity","total","status"],applications:["name","applicant","cv","date","status"],
   activity:["name","source","date","status","description"]
 };

@@ -25,7 +25,7 @@ export const schemas = {
   forwarding: [f("name","Label"),f("business","Business"),opts("category","Forwarding type",["Email","Webhook"]),f("destination","Destination"),f("enabled","Active","checkbox")],
   cities: [...place,f("country","Country")],
   users: [f("name","Full name"),f("email","Email","email"),f("phone","Phone","tel"),f("country","Country"),opts("role","Role",["Registered user","Student","Tourist","Administrator"]),f("enabled","Enabled","checkbox")],
-  bookings: [f("name","Event"),f("owner","Account"),f("venue","Venue"),f("date","Event date","date"),f("quantity","Tickets","number"),f("total","Total (MAD)","number"),opts("status","Status",["Pending","Confirmed","Cancelled"])],
+  bookings: [f("name","Event"),f("bookerName","Booker name"),f("bookerEmail","Booker email"),f("venue","Venue"),f("date","Event date","date"),f("quantity","Tickets","number"),f("total","Total (MAD)","number"),opts("status","Status",["Pending","Confirmed","Cancelled"])],
   applications: [f("name","Job"),f("owner","Account"),f("cv","CV"),f("date","Submitted on","date"),f("note","Cover note","textarea"),opts("status","Status",["Received","Reviewed","Accepted","Rejected"])],
   activity: [f("name","Action"),f("source","Source"),f("date","Time"),f("status","Status"),f("description","Details","textarea")],
   cv: [f("name","CV title"),f("description","Description","textarea"),f("skills","Skills"),f("keywords","Keywords"),f("file","CV file","file")],

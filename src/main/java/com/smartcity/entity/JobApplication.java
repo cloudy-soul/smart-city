@@ -24,7 +24,7 @@ public class JobApplication extends BaseEntity {
     @Column(nullable = false)
     private ApplicationStatus status = ApplicationStatus.PENDING;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "job_id")
     private Job job;
     @ManyToOne

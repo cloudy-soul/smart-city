@@ -17,7 +17,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import com.smartcity.security.TabSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 
@@ -36,13 +36,13 @@ public class AtlasAccessConfig {
             "/assets/leaflet/leaflet.css"};
 
     @Bean
-    HttpSessionSecurityContextRepository securityContextRepository() {
-        return new HttpSessionSecurityContextRepository();
+    TabSecurityContextRepository securityContextRepository() {
+        return new TabSecurityContextRepository();
     }
 
     @Bean
     SecurityFilterChain atlasSecurity(HttpSecurity http, UsersRepository users,
-                                      HttpSessionSecurityContextRepository contexts,
+                                      TabSecurityContextRepository contexts,
                                       @Value("${app.security.rate-limit.window:1m}") Duration window,
                                       @Value("${app.security.rate-limit.signin:12}") int signin,
                                       @Value("${app.security.rate-limit.register:6}") int register,
@@ -62,10 +62,11 @@ public class AtlasAccessConfig {
                                 + "connect-src 'self' https://tiles.openfreemap.org; "
                                 + "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"))
                         .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)))
-                .addFilterAfter(new AccountSessionFilter(users), SecurityContextHolderFilter.class)
+                .addFilterAfter(new AccountSessionFilter(users, contexts), SecurityContextHolderFilter.class)
                 .addFilterBefore(new RateLimitFilter(window, signin, register, reset, sensitive), AuthorizationFilter.class)
                 .authorizeHttpRequests(auth -> {
                     auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
+                    auth.requestMatchers("/api/jobs/manage").hasAnyRole("EMPLOYER", "SUPER_ADMIN");
                     for (var method : Arrays.asList(HttpMethod.GET, HttpMethod.HEAD)) {
                         auth.requestMatchers(method, STATIC).permitAll()
                                 .requestMatchers(method, CATALOGUE).permitAll()
@@ -79,6 +80,11 @@ public class AtlasAccessConfig {
                                     "/api/favourites/**", "/api/cvs/mine/**", "/api/cvs/upload", "/api/cvs/{id}/file",
                                     "/api/bookings/mine", "/api/bookings/reservations", "/api/bookings/{id}/cancel",
                                     "/api/job_applications/mine", "/api/job_applications/submissions").authenticated()
+                            .requestMatchers(HttpMethod.POST, "/api/jobs").hasAnyRole("ADMIN", "EMPLOYER")
+                            .requestMatchers(HttpMethod.PUT, "/api/jobs/{id}").hasAnyRole("EMPLOYER", "SUPER_ADMIN")
+                            .requestMatchers(HttpMethod.PATCH, "/api/jobs/{id}/close").hasAnyRole("EMPLOYER", "SUPER_ADMIN")
+                            .requestMatchers(HttpMethod.DELETE, "/api/jobs/{id}").hasAnyRole("EMPLOYER", "SUPER_ADMIN")
+                            .requestMatchers("/api/job_applications/**", "/api/cvs/{id}/review").hasAnyRole("EMPLOYER", "SUPER_ADMIN")
                             .requestMatchers("/api/**").hasRole("ADMIN")
                             .anyRequest().denyAll();
                 });

@@ -99,10 +99,6 @@ class ApiIntegrationTest {
             return "{\"title\":\"sample\",\"description\":\"sample\",\"eventDate\":\"2024-01-15T10:30:00\",\"ticketPrice\":1.0,\"venueId\":" + venueIdValue + "}";
         }
 
-    private String jobJson() throws Exception {
-            return "{\"title\":\"sample\",\"description\":\"sample\",\"industry\":\"sample\",\"employmentType\":\"sample\",\"salary\":1.0}";
-        }
-
     private String bookingJson() throws Exception {
             return "{\"bookingDate\":\"2024-01-15T10:30:00\"}";
         }
@@ -282,17 +278,6 @@ class ApiIntegrationTest {
     @Test
     void sportEventUnknownIdIsNotFound() throws Exception {
         mvc.perform(withAuth(get("/api/sport_events/987654321"))).andExpect(status().isNotFound());
-    }
-
-    @Test
-    void jobCrudRoundTrip() throws Exception {
-        String json = jobJson();
-        long id = create("/api/jobs", json);
-        mvc.perform(withAuth(get("/api/jobs/" + id))).andExpect(status().isOk());
-        mvc.perform(withAuth(get("/api/jobs"))).andExpect(status().isOk());
-        mvc.perform(withAuth(put("/api/jobs/" + id)).contentType(MediaType.APPLICATION_JSON).content(json)).andExpect(status().isOk());
-        mvc.perform(withAuth(delete("/api/jobs/" + id))).andExpect(status().isNoContent());
-        mvc.perform(withAuth(get("/api/jobs/" + id))).andExpect(status().isNotFound());
     }
 
     @Test

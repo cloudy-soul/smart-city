@@ -15,5 +15,9 @@ public record BookingDto(
         @Positive Long userId,
         int quantity,
         BigDecimal unitPrice,
-        BookingStatus status) {
+        BookingStatus status,
+        @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+        String bookerName,
+        @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+        String bookerEmail) {
 }

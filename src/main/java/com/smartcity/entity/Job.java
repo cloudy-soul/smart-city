@@ -29,6 +29,25 @@ public class Job extends BaseEntity {
     @JoinColumn(name = "company_id")
     private Company company;
 
+    @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
+    @JoinColumn(name = "employer_id")
+    private Users employer;
+    @Column(nullable = false)
+    private boolean closed;
+
+    public boolean isClosed() { return closed; }
+
+    public void close() { closed = true; }
+
+    public Users getEmployer() { return employer; }
+
+    public void assignEmployer(Users employer) {
+        if (!employer.hasRole(com.smartcity.enums.Role.ROLE_EMPLOYER)) {
+            throw new IllegalArgumentException("Choose a registered employer.");
+        }
+        this.employer = employer;
+    }
+
     private LocalDate applicationDeadline;
 
     @Column(nullable = false, length = 2000)

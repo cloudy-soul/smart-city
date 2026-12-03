@@ -71,8 +71,22 @@ public class Users extends BaseEntity {
     private Tourists tourists;
     @Embedded
     private Account account;
-    @ElementCollection
+    @ElementCollection(fetch = jakarta.persistence.FetchType.EAGER)
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.ORDINAL)
     private List<Role> roles = new ArrayList<>();
+
+    @ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
+    @JoinColumn(name = "employer_company_id")
+    private Company employerCompany;
+
+    public Company getEmployerCompany() {
+        return employerCompany;
+    }
+
+    public void grantEmployer(Company company) {
+        addRole(Role.ROLE_EMPLOYER);
+        if (company != null) employerCompany = company;
+    }
 
     protected Users() {
     }
@@ -296,6 +310,14 @@ public class Users extends BaseEntity {
 
     public List<Role> getRoles() {
         return Collections.unmodifiableList(roles);
+    }
+
+    public boolean hasRole(Role role) {
+        return roles.contains(role);
+    }
+
+    public boolean isAdministrator() {
+        return admin != null || hasRole(Role.ROLE_SUPER_ADMIN);
     }
 
     public void addRole(Role item) {

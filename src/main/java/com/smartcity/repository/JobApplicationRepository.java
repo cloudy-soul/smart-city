@@ -13,6 +13,16 @@ public interface JobApplicationRepository extends JpaRepository<JobApplication, 
     boolean existsByCV_Id(Long cvId);
 
     List<JobApplication> findByUserIdAndSampleSubmissionTrueOrderByIdDesc(Long userId);
+    List<JobApplication> findByJobEmployerId(Long employerId);
+
+    @Query("select count(a) > 0 from JobApplication a where a.cV.id = :cvId and a.sampleSubmission = true")
+    boolean hasSubmittedCv(Long cvId);
+
+    @Query("""
+            select count(a) > 0 from JobApplication a
+            where a.cV.id = :cvId and a.sampleSubmission = true and a.job.employer.id = :employerId
+            """)
+    boolean hasCvSubmittedToEmployer(Long cvId, Long employerId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select application from JobApplication application where application.id = :id")

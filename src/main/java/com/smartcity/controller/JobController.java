@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -30,6 +31,11 @@ public class JobController {
         return service.findAll();
     }
 
+    @GetMapping("/manage")
+    public List<Long> manageableIds() {
+        return service.manageableIds();
+    }
+
     @GetMapping("/{id}")
     public JobDto get(@PathVariable Long id) {
         return service.findById(id);
@@ -44,6 +50,11 @@ public class JobController {
     @PutMapping("/{id}")
     public JobDto update(@PathVariable Long id, @Valid @RequestBody JobDto dto) {
         return service.update(id, dto);
+    }
+
+    @PatchMapping("/{id}/close")
+    public JobDto close(@PathVariable @jakarta.validation.constraints.Positive Long id) {
+        return service.close(id);
     }
 
     @DeleteMapping("/{id}")

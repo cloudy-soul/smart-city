@@ -12,21 +12,23 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import com.smartcity.security.TabSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.util.WebUtils;
 
 @RestController
 @RequestMapping("/api/account")
 public class AccountSessionController {
+    private static final String AUTHENTICATED_SESSION = AccountSessionController.class.getName() + ".authenticated";
 
     private final AccountService accounts;
     private final HttpServletRequest request;
     private final HttpServletResponse response;
-    private final HttpSessionSecurityContextRepository contexts;
+    private final TabSecurityContextRepository contexts;
 
     public AccountSessionController(AccountService accounts, HttpServletRequest request, HttpServletResponse response,
-                                    HttpSessionSecurityContextRepository contexts) {
+                                    TabSecurityContextRepository contexts) {
         this.accounts = accounts;
         this.request = request;
         this.response = response;
@@ -48,11 +50,13 @@ public class AccountSessionController {
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
     public Profile register(@Valid @RequestBody Registration body) {
+        validateTab();
         return applySession(accounts.register(body));
     }
 
     @PostMapping("/signin")
     public Profile signin(@Valid @RequestBody Credentials body) {
+        validateTab();
         return applySession(accounts.signin(body));
     }
 
@@ -69,8 +73,7 @@ public class AccountSessionController {
     @PostMapping("/signout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void signout() {
-        var session = request.getSession(false);
-        if (session != null) session.invalidate();
+        contexts.clear(request, response);
         SecurityContextHolder.clearContext();
     }
 
@@ -78,12 +81,23 @@ public class AccountSessionController {
         if (update.authentication() == null) {
             return update.profile();
         }
-        var oldSession = request.getSession(false);
-        if (oldSession != null) oldSession.invalidate();
+        var session = request.getSession();
+        synchronized (WebUtils.getSessionMutex(session)) {
+            if (session.getAttribute(AUTHENTICATED_SESSION) == null) {
+                request.changeSessionId();
+                session.setAttribute(AUTHENTICATED_SESSION, Boolean.TRUE);
+            }
+        }
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(update.authentication());
         SecurityContextHolder.setContext(context);
         contexts.saveContext(context, request, response);
         return update.profile();
+    }
+
+    private void validateTab() {
+        if (contexts.isTabRequest(request) && !contexts.hasValidTab(request)) {
+            throw new IllegalArgumentException("Invalid browser tab. Reload and try again.");
+        }
     }
 }

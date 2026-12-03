@@ -57,10 +57,15 @@ let personalCvs=[];
 let cvStatus="";
 let favouriteStatus="";
 let favourites=new Set();
+let manageableJobs=new Set();
+let jobEmployers=[];
+const canReviewJobs=()=>Boolean(state.user?.employer||state.user?.superAdmin);
+const canOpenAdmin=()=>Boolean(state.user?.admin||canReviewJobs());
 async function loadCatalog(){
   const sequence=++loadSequence;
-  if(view.name==="admin"&&(!state.user?.admin||["analytics","activity"].includes(view.params.get("tab"))))return;
+  if(view.name==="admin"&&(!canOpenAdmin()||["analytics","activity"].includes(view.params.get("tab"))))return;
   const admin=view.name==="admin";
+  if(!admin||!canReviewJobs())manageableJobs.clear();
   const account=view.name==="account";
   const tab=view.params.get("tab");
   if(account&&(!canUse()||!["cv","favourites","bookings","applications"].includes(tab)))return;
@@ -69,11 +74,13 @@ async function loadCatalog(){
     if(section==="activity")return [];
     if(section==="users"||section==="students")return admin&&tab===section?[[section,url]]:[];
     if(section==="bookings"||section==="applications"){
-      if(admin)return [[section,url]];
+      if(admin)return (section==="bookings"?state.user.admin:canReviewJobs())?[[section,url]]:[];
       return account&&canUse()&&tab===section?[[section,url+"/mine"]]:[];
     }
-    return [[section,section==="news"&&admin?url+"/admin":url]];
+    return [[section,section==="news"&&admin&&state.user.admin?url+"/admin":url]];
   });
+  if(admin&&canReviewJobs())entries.push(["manageableJobs","jobs/manage"]);
+  if(admin&&state.user.admin&&tab==="jobs")entries.push(["jobEmployers","job-employers"]);
   if(canUse()&&(Object.hasOwn(modules,view.name)||view.name==="search"||(account&&tab==="favourites"))){
     entries.push(["favourites","favourites"]);
     favouriteStatus="Loading favourites…";
@@ -91,7 +98,11 @@ async function loadCatalog(){
     const result=responses[index];
     const error=result.status==="rejected"?"Could not load records. "+result.reason.message:"";
     apiStatus[section]=error;
-    if(section==="favourites"){
+    if(section==="manageableJobs"){
+      manageableJobs=new Set(error?[]:result.value);
+    }else if(section==="jobEmployers"){
+      jobEmployers=error?[]:result.value;
+    }else if(section==="favourites"){
       favouriteStatus=error;
       favourites=new Set(error?[]:result.value.map(item=>item.module+"-"+item.recordId));
     }else if(section==="cv"){
@@ -183,7 +194,9 @@ function renderChrome(){
   const nav=[
     ["Home",path("home"),"home"],["City walk",cityPath("city"),"city"],
     ...Object.entries(modules).map(([key,meta])=>[meta.label,cityPath(key),key]),
-    ["Account",cityPath("account"),"account"],["Administration",cityPath("admin"),"admin"]
+    ["Account",cityPath("account"),"account"],
+    ...(canReviewJobs()?[["Hiring",cityPath("admin",{tab:"applications"}),"hiring"]]:[]),
+    ...(!state.user||state.user.admin?[["Administration",cityPath("admin"),"admin"]]:[])
   ];
   headerRoot.render(<>
     <Link to={path("home")} className="brand">Atlas of Morocco</Link>
@@ -763,7 +776,9 @@ function renderRecord(record,title){
           <Action name="reserve" data-id={record.id} className="primary">Reserve tickets</Action>}
         {record.module==="sports"&&!record.slotId&&<span>Reservations open after a venue slot is assigned.</span>}
         {record.module==="sports"&&record.slotId&&!record.capacity&&<span>Reservations open after capacity is confirmed.</span>}
-        {record.module==="jobs"&&<Action name="apply" data-id={record.id} className="primary">Apply</Action>}
+        {record.module==="jobs"&&(record.closed
+          ? <Notice>Applications are closed.</Notice>
+          : <Action name="apply" data-id={record.id} className="primary">Apply</Action>)}
         {hasLocation(record)&&<SelectionLink to={cityPath(view.name,{mode:"map"})} selection={{focus:record.id}}>View on map</SelectionLink>}
       </div>
     </section>
@@ -840,7 +855,21 @@ async function application(record){
 }
 const cvUploadFields=[input("title","CV title"),input("file","PDF","file")];
 function CVDownload({id,review=false}){
-  return <Link to={"/api/cvs/"+encodeURIComponent(id)+(review?"/review":"/file")} download>Download CV</Link>;
+  const [status,setStatus]=useState("");
+  async function download(){
+    setStatus("");
+    try{
+      const file=await request("cvs/"+encodeURIComponent(id)+(review?"/review":"/file"),"GET",undefined,{download:true});
+      const name=file.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1]||"cv.pdf";
+      const url=URL.createObjectURL(await file.blob());
+      const link=document.createElement("a");
+      link.href=url;
+      link.download=name;
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(error){setStatus(error.message);}
+  }
+  return <><button type="button" onClick={download}>Download CV</button>{status&&<Notice>{status}</Notice>}</>;
 }
 function renderPersonalAccount(tab){
   let content;
@@ -1012,7 +1041,7 @@ function accountSubmit(form,type){
   });
 }
 
-const tableLabels={studentID:"Student ID",institution:"Institution",CVId:"Primary CV ID",note:"Cover note",total:"Total (MAD)",name:"Name",email:"Email",role:"Role",enabled:"Enabled",status:"Status",date:"Date",source:"Source",category:"Category",quantity:"Tickets",cv:"CV",owner:"Account",city:"City",venue:"Venue"};
+const tableLabels={studentID:"Student ID",institution:"Institution",CVId:"Primary CV ID",note:"Cover note",total:"Total (MAD)",name:"Name",email:"Email",bookerName:"Booker name",bookerEmail:"Booker email",role:"Role",enabled:"Enabled",status:"Status",date:"Date",source:"Source",category:"Category",quantity:"Tickets",cv:"CV",owner:"Account",city:"City",venue:"Venue"};
 function RecordsTable({rows,columns,actions}){
   if(!rows.length)return <p>{t("Nothing to display.")}</p>;
   return <div className="table-scroll"><table>
@@ -1027,7 +1056,10 @@ function RecordsTable({rows,columns,actions}){
 
 function AdminActions({tab,record}){
   const attrs={"data-id":record.id,"data-section":tab};
-  if(tab==="users")return !record.admin&&<Action name="admin-grant" {...attrs}>Grant admin access</Action>;
+  if(tab==="users")return <>
+    {!record.admin&&<Action name="admin-grant" {...attrs}>Grant admin access</Action>}
+    {state.user.superAdmin&&<Action name="employer-grant" {...attrs}>{record.employer?"Assign employer company":"Grant employer access"}</Action>}
+  </>;
   return <>
     <Action name="admin-details" {...attrs}>Details</Action>
     {tab==="bookings"?<>
@@ -1035,24 +1067,34 @@ function AdminActions({tab,record}){
       {record.status!=="Cancelled"&&<Action name="admin-cancel-booking" className="danger" {...attrs}>Cancel</Action>}
     </>:tab==="applications"
       ?record.status==="Pending"&&<Action name="admin-edit" {...attrs}>Decide application</Action>
-      :<><Action name="admin-edit" {...attrs}>Edit</Action><Action name="admin-delete" className="danger" {...attrs}>Delete</Action></>}
+      :(tab!=="jobs"||manageableJobs.has(record.apiId))&&<>
+        {tab==="jobs"&&<SelectionLink to={cityPath("admin",{tab:"applications"})}
+          selection={{applicationJobId:record.apiId}}>View applicants</SelectionLink>}
+        <Action name="admin-edit" {...attrs}>Edit</Action>
+        {tab==="jobs"&&!record.closed&&<Action name="close-job" {...attrs}>Close applications</Action>}
+        <Action name="admin-delete" className="danger" {...attrs}>Delete</Action>
+      </>}
   </>;
 }
 function renderAdmin(){
-  if(!state.user?.admin){
+  if(!canOpenAdmin()){
     mountPage(<Page title="Administration">
       <Notice>Administrator sign-in is required.</Notice>
       {!state.user&&<Link to={cityPath("account",{tab:"signin",returnTo:location.pathname+location.search})}>Sign in</Link>}
     </Page>);
     return;
   }
-  const tab=Object.hasOwn(adminSections,view.params.get("tab"))?view.params.get("tab"):"overview";
-  const menu=<nav className="admin-nav" aria-label="Administration">{adminGroups.map(([heading,sections])=>
+  const allowed=section=>section==="applications"?canReviewJobs():state.user.admin||section==="jobs";
+  const requestedTab=view.params.get("tab");
+  const tab=Object.hasOwn(adminSections,requestedTab)&&allowed(requestedTab)?requestedTab:state.user.admin?"overview":"jobs";
+  const groups=adminGroups.map(([heading,sections])=>[heading,sections.filter(allowed)]).filter(([,sections])=>sections.length);
+  const menu=<nav className="admin-nav" aria-label="Administration">{groups.map(([heading,sections])=>
     <section key={heading}><h2>{t(heading)}</h2>{sections.map(id=>
       <Link key={id} className="" to={cityPath("admin",{tab:id})} aria-current={id===tab?"page":undefined}>{adminSections[id]}</Link>
     )}</section>
   )}</nav>;
   const all=section=>state.records.filter(record=>record.module===section&&!record.atlasCity);
+  const records=tab==="jobs"&&!state.user.admin?all(tab).filter(row=>manageableJobs.has(row.apiId)):all(tab);
   let body;
   if(tab==="analytics")body=<Analytics/>;
   else if(tab==="overview"){
@@ -1060,7 +1102,7 @@ function renderAdmin(){
       ["Pending bookings","bookings",all("bookings").filter(row=>row.status==="Pending").length],
       ["Applications to review","applications",all("applications").filter(row=>row.status==="Pending").length],
       ["Sport events","sports",all("sports").length]
-    ];
+    ].filter(([,section])=>allowed(section));
     body=<>
       <Panel title="Dashboard">
         <div className="stats">{metrics.map(([name,section,count])=>
@@ -1076,11 +1118,13 @@ function renderAdmin(){
     </>;
   }else{
     const locked=["bookings","applications","activity","users"].includes(tab);
-    const records=all(tab);
     const states=tab==="activity"?["INSERT","UPDATE","DELETE"]:[...new Set(records.map(row=>row.status).filter(Boolean))];
     body=<Panel title={adminSections[tab]}>
       <div className="filters">
         <Field descriptor={input("admin-query","Search","search")}/>
+        {tab==="applications"&&<Field descriptor={input("application-job","Job listing","select",
+          [{value:"",label:"All assigned jobs"},...all("jobs").filter(row=>manageableJobs.has(row.apiId))
+            .map(row=>({value:row.apiId,label:row.name}))])} value={view.selection.applicationJobId??""}/>}
         {states.length>0&&<Field descriptor={input("admin-status","Status","select",["All",...states])} value="All"/>}
         {!locked&&<Action name="admin-add" data-section={tab} className="primary">Add</Action>}
       </div>
@@ -1088,7 +1132,8 @@ function renderAdmin(){
       <div id="admin-table"/>
     </Panel>;
   }
-  mountPage(<Page title="Administration" description={connected(tab)?"PostgreSQL directory":"Directory"}>
+  mountPage(<Page title={tab==="applications"||!state.user.admin?"Hiring":"Administration"}
+    description={tab==="applications"?undefined:connected(tab)?"PostgreSQL directory":"Directory"}>
     {!connected(tab)&&!["overview","analytics"].includes(tab)&&<Notice>This section is unavailable.</Notice>}
     <Notice>{apiStatus[tab]}</Notice><Notice>{notice}</Notice>
     <div className="admin-layout">{menu}<div className="admin-content stack">{body}</div></div>
@@ -1097,6 +1142,7 @@ function renderAdmin(){
   if(tab==="overview"){mountAudit($("recent-activity"),"recent-activity",false).set([]);return;}
   const search=root.querySelector('[name="admin-query"]');
   const status=root.querySelector('[name="admin-status"]');
+  const jobFilter=root.querySelector('[name="application-job"]');
   if(tab==="activity"){
     const pager=mountAudit($("admin-table"),"activity-log",true);
     const update=()=>pager.set([],JSON.stringify({query:search.value.trim(),operation:status.value==="All"?"":status.value}));
@@ -1109,13 +1155,16 @@ function renderAdmin(){
     renderRows:rows=><RecordsTable rows={rows} columns={adminColumns[tab]}
       actions={record=><AdminActions tab={tab} record={record}/>}/>});
   const update=()=>{
-    const records=all(tab).filter(record=>searchMatch(search.value,record)&&
-      (!status||status.value==="All"||record.status===status.value));
-    $("admin-count").textContent=records.length+" "+t("Results").toLowerCase();
-    pager.set(records,JSON.stringify([search.value,status?.value]));
+    const matches=records.filter(record=>searchMatch(search.value,record)&&
+      (!status||status.value==="All"||record.status===status.value)&&
+      (!jobFilter?.value||String(record.jobId)===jobFilter.value));
+    $("admin-count").textContent=tab==="applications"&&!matches.length&&!apiStatus[tab]
+      ?"No applications match this view.":matches.length+" "+t("Results").toLowerCase();
+    pager.set(matches,JSON.stringify([search.value,status?.value,jobFilter?.value]));
   };
   search.oninput=update;
   if(status)status.onchange=update;
+  if(jobFilter)jobFilter.onchange=update;
   update();
 }
 
@@ -1170,12 +1219,16 @@ function editCatalog(section,record){
   }
   if(section==="news")schema.push(refField("businessRef","Business","business"));
   if(section==="jobs")schema.push(refField("businessRef","Business (optional)","business"));
+  const chooseEmployer=section==="jobs"&&state.user.admin&&(!record||state.user.superAdmin);
+  if(chooseEmployer)schema.push(input("employerId",record?"Assign employer (optional)":"Employer","select",
+    [{value:"",label:"Choose an employer"},...jobEmployers.map(row=>({value:row.id,label:row.name}))]));
   const initial={cityName:view.city.name,country:"Morocco",cityRef:state.records.find(row=>row.module==="cities"&&row.apiId&&row.city===view.city.id)?.id,...record};
   if(section==="applications")initial.status="";
   const required=["name","category","country","cityRef","price","employment","salary","capacity","email","phone","cityName","start","end","status"];
   if(section==="slots")required.push("venueRef");
   if(section==="news")required.push("businessRef","description");
   if(section==="sports")required.push("slotRef");
+  if(chooseEmployer&&!record&&!state.user.employer)required.push("employerId");
   if(place||section==="cities")required.push("latitude","longitude");
   showDialog(section==="applications"?"Decide application":record?"Edit":"Add",<>
     {section==="applications"&&<Notice>This decision is final.</Notice>}
@@ -1241,8 +1294,11 @@ function adminEdit(section,record){
     if(inAdmin()&&state.user?.admin&&(!record||record.module===section))editStudent(record);
     return;
   }
-  if(!inAdmin()||!state.user?.admin||!Object.hasOwn(catalogFields,section))return;
+  if(!inAdmin()||!canOpenAdmin()||!Object.hasOwn(catalogFields,section))return;
   if(record&&record.module!==section)return;
+  if(section==="jobs"&&record&&!manageableJobs.has(record.apiId))return;
+  if(section==="applications"&&!canReviewJobs())return;
+  if(!["jobs","applications"].includes(section)&&!state.user.admin)return;
   if(section!=="applications"||record?.status==="Pending")editCatalog(section,record);
 }
 function renderLegal(kind){
@@ -1337,10 +1393,37 @@ const actionHandlers={
       }));
   },
   "admin-grant":button=>adminAction(button,"Grant admin access","admin-users","grant"),
+  "employer-grant":button=>{
+    const record=byId(button.dataset.id);
+    if(!inAdmin()||!state.user?.superAdmin||record?.module!=="users")return;
+    const company=refField("businessRef","Company","business");
+    const title=record.employer?"Assign employer company":"Grant employer access";
+    showDialog(title,<><p>{record.name}</p><DataForm schema={[company]} submit={title}
+      record={{businessRef:record.employerCompanyId?"business-"+record.employerCompanyId:""}}
+      required={record.employer?["businessRef"]:[]}/></>,form=>submitWorkflow(form,async ()=>{
+      const companyRef=values(form,[company]).businessRef;
+      await request("admin-users/"+record.apiId+"/grant-employer","POST",
+        {companyId:companyRef?byId(companyRef)?.apiId:null});
+      dialog.close();
+      notice="Employer access saved.";
+      await loadCatalog();
+    }));
+  },
   "admin-confirm-booking":button=>adminAction(button,"Confirm booking","bookings","admin-confirm"),
   "admin-cancel-booking":button=>adminAction(button,"Cancel booking","bookings","admin-cancel"),
   "admin-add":button=>adminEdit(button.dataset.section),
   "admin-edit":button=>adminEdit(button.dataset.section,byId(button.dataset.id)),
+  "close-job":button=>{
+    const record=byId(button.dataset.id);
+    if(!inAdmin()||record?.module!=="jobs"||!manageableJobs.has(record.apiId))return;
+    confirmDialog("Close applications?",record.name,async ()=>{
+      try{
+        await request("jobs/"+record.apiId+"/close","PATCH");
+        notice="Applications closed.";
+        await loadCatalog();
+      }catch(error){notification(error.message);}
+    });
+  },
   "admin-details":async button=>{
     if(!inAdmin())return;
     const record=byId(button.dataset.id);
@@ -1370,7 +1453,8 @@ const actionHandlers={
   },
   "admin-delete":button=>{
     const record=byId(button.dataset.id);
-    if(!inAdmin()||!state.user?.admin||!record||!connected(record.module))return;
+    if(!inAdmin()||!record||!connected(record.module))return;
+    if(record.module==="jobs"?!manageableJobs.has(record.apiId):!state.user?.admin)return;
     confirmDialog("Delete record?",record.name,async ()=>{
       try{
         await request(collections[record.module]+"/"+record.apiId,"DELETE");

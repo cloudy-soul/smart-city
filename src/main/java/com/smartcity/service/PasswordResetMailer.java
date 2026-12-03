@@ -13,10 +13,13 @@ import org.springframework.stereotype.Service;
 public class PasswordResetMailer {
     private final JavaMailSender mailSender;
     private final String from;
+    private final boolean sendGrid;
 
-    public PasswordResetMailer(JavaMailSender mailSender, @Value("${app.mail.from}") String from) {
+    public PasswordResetMailer(JavaMailSender mailSender, @Value("${app.mail.from}") String from,
+                               @Value("${spring.mail.host}") String smtpHost) {
         this.mailSender = mailSender;
         this.from = from;
+        this.sendGrid = "smtp.sendgrid.net".equalsIgnoreCase(smtpHost);
     }
 
     public void send(String recipient, String resetLink, String resetCode) throws MessagingException {
@@ -34,7 +37,7 @@ public class PasswordResetMailer {
 
                 If you did not request a reset, you can ignore this email.
                 """.formatted(resetLink, resetCode));
-        message.setHeader("X-SMTPAPI",
+        if (sendGrid) message.setHeader("X-SMTPAPI",
                 "{\"filters\":{\"clicktrack\":{\"settings\":{\"enable\":0}},\"opentrack\":{\"settings\":{\"enable\":0}}}}");
         mailSender.send(message);
     }

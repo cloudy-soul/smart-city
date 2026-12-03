@@ -141,11 +141,13 @@ public class CVService {
 
     @Transactional(readOnly = true)
     public Download review(Long id) {
-        if (resident.require().getAdmin() == null) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator access required.");
-        }
+        var actor = resident.requireJobReviewer();
+        boolean submitted = actor.hasRole(com.smartcity.enums.Role.ROLE_SUPER_ADMIN)
+                ? applications.hasSubmittedCv(id)
+                : applications.hasCvSubmittedToEmployer(id, actor.getId());
+        if (!submitted) throw new NotFoundException("Application CV not found.");
         CV cv = load(id);
-        if (cv.getOwner() == null || !applications.existsByCV_Id(id)) {
+        if (cv.getOwner() == null) {
             throw new NotFoundException("Application CV not found.");
         }
         return storedDownload(cv);

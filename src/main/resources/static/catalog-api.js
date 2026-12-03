@@ -1,16 +1,49 @@
 let csrfRequest;
-function csrfToken(){
-  csrfRequest??=fetch("/api/account/csrf",{cache:"no-store"}).then(response=>{
+let tabId;
+const tabStorageKey="atlas-account-tab";
+const newTabId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,"0")).join("");
+
+function browserTab(){
+  // Server-side renders and Node tests do not have a browser tab.
+  if(typeof window==="undefined")return Promise.resolve(null);
+  tabId??=(async ()=>{
+    let saved;
+    try{saved=sessionStorage.getItem(tabStorageKey);}catch{}
+    let id=/^[a-f0-9]{32}$/.test(saved)?saved:newTabId();
+    try{
+      if(navigator.locks){
+        const claim=key=>new Promise((resolve,reject)=>{
+          navigator.locks.request("atlas-account-"+key,{ifAvailable:true},lock=>{
+            resolve(Boolean(lock));
+            if(lock)return new Promise(()=>{});
+          }).catch(reject);
+        });
+        // Duplicating a tab can copy its sessionStorage. Claim a fresh key in the duplicate.
+        if(!await claim(id)){
+          id=newTabId();
+          await claim(id);
+        }
+      }
+    }catch{}
+    try{sessionStorage.setItem(tabStorageKey,id);}catch{}
+    return id;
+  })();
+  return tabId;
+}
+
+function csrfToken(headers){
+  csrfRequest??=fetch("/api/account/csrf",{cache:"no-store",headers}).then(response=>{
     if(!response.ok)throw new Error("Could not prepare a secure request. Reload and try again.");
     return response.json();
   }).finally(()=>{csrfRequest=null;});
   return csrfRequest;
 }
 
-export async function request(endpoint, method="GET", payload, options={}){
-  const headers={};
+export async function request(endpoint, method="GET", payload, {download=false,...options}={}){
+  const tab=await browserTab();
+  const headers=tab?{"X-Atlas-Tab":tab}:{};
   if(!["GET","HEAD","OPTIONS"].includes(method)){
-    const csrf=await csrfToken();
+    const csrf=await csrfToken({...headers});
     headers[csrf.headerName]=csrf.token;
   }
   const multipart=payload instanceof FormData;
@@ -31,7 +64,7 @@ export async function request(endpoint, method="GET", payload, options={}){
     const problem=await response.json().catch(()=>({}));
     throw new Error(problem.detail||problem.message||"Request failed ("+response.status+").");
   }
-  return response.status===204?null:response.json();
+  return download?response:response.status===204?null:response.json();
 }
 
 export const collections={
@@ -70,7 +103,7 @@ export function catalogRecord(section,row,records){
       return {...base,name:"Student "+row.studentID,institution:institution?.name ?? row.educationalInstitutionId,
         institutionRef:institution?.id ?? key("education",row.educationalInstitutionId)};
     }
-    case "users": return {...base,role:row.admin?"Administrator":"User"};
+    case "users": return {...base,role:row.superAdmin?"Super administrator":row.admin?"Administrator":row.employer?"Employer":"User"};
     case "tourism": return {...base,...location,hours:row.openingHours};
     case "education": return {...base,...location,category:row.institutionType,email:row.contactEmail};
     case "venues": return {...base,...location,category:row.venueType};
@@ -92,12 +125,13 @@ export function catalogRecord(section,row,records){
     case "bookings": {
       const event=find("sports",row.eventId);
       return {...base,name:event?.name||"Reservation "+row.id,venue:event?.venue,date:row.bookingDate.slice(0,10),
-        total:(row.quantity*Number(row.unitPrice)).toFixed(2),owner:"Account #"+row.userId,status:statusLabel(row.status)};
+        total:(row.quantity*Number(row.unitPrice)).toFixed(2),status:statusLabel(row.status)};
     }
     case "applications": {
       const job=find("jobs",row.jobId);
       return {...base,name:job?.name||"Application "+row.id,cv:"CV #"+row.cVId,date:row.applicationDate.slice(0,10),
-        cvId:row.cVId,note:row.coverNote,owner:"Account #"+row.userId,status:statusLabel(row.status)};
+        cvId:row.cVId,note:row.coverNote,applicant:row.applicantName||"—",owner:row.applicantName||"—",
+        status:statusLabel(row.status)};
     }
   }
 }
@@ -116,7 +150,7 @@ export function catalogPayload(section,row){
     case "sports": return {...row,title:row.name,venueId:dbId(row.venueRef),ticketPrice:row.price,
       slotId:dbId(row.slotRef),ticketCapacity:row.capacity};
     case "jobs": return {...row,title:row.name,industry:row.category,employmentType:row.employment,companyId:dbId(row.businessRef),
-      applicationDeadline:row.deadline||null};
+      applicationDeadline:row.deadline||null,employerId:row.employerId?Number(row.employerId):null};
     case "news": return {companyId:dbId(row.businessRef),title:row.name,body:row.description,
       category:row.category.toUpperCase(),published:row.published};
   }

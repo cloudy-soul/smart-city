@@ -16,5 +16,9 @@ public record JobDto(
         @NotNull Double salary,
         @Positive Long companyId,
         LocalDate applicationDeadline,
-        @Size(max = 2000) String requirements) {
+        @Size(max = 2000) String requirements,
+        @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+        @Positive Long employerId,
+        @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+        boolean closed) {
 }

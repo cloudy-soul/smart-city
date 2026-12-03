@@ -12,9 +12,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /** Revalidates session credentials and roles against the account on each API request. */
 public final class AccountSessionFilter extends OncePerRequestFilter {
     private final UsersRepository users;
+    private final TabSecurityContextRepository contexts;
 
-    public AccountSessionFilter(UsersRepository users) {
+    public AccountSessionFilter(UsersRepository users, TabSecurityContextRepository contexts) {
         this.users = users;
+        this.contexts = contexts;
     }
 
     @Override
@@ -31,14 +33,15 @@ public final class AccountSessionFilter extends OncePerRequestFilter {
             var user = users.findById(principal.id()).orElse(null);
             if (user == null || user.getCredentialVersion() != principal.credentialVersion()
                     || user.getAccount() == null || user.getAccount().getPasswordHash() == null) {
-                var session = request.getSession(false);
-                if (session != null) session.invalidate();
+                contexts.clear(request, response);
                 SecurityContextHolder.clearContext();
-            } else if ((user.getAdmin() != null) != authentication.getAuthorities().stream()
-                    .anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"))) {
-                var refreshed = SecurityContextHolder.createEmptyContext();
-                refreshed.setAuthentication(AccountPrincipal.authentication(user));
-                SecurityContextHolder.setContext(refreshed);
+            } else {
+                var updated = AccountPrincipal.authentication(user);
+                if (!updated.getAuthorities().equals(authentication.getAuthorities())) {
+                    var refreshed = SecurityContextHolder.createEmptyContext();
+                    refreshed.setAuthentication(updated);
+                    SecurityContextHolder.setContext(refreshed);
+                }
             }
         }
         chain.doFilter(request, response);

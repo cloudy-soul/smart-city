@@ -35,6 +35,10 @@ A Spring Boot process started before an account route was added can serve the up
 
 The frontend and API are same-origin. The session cookie is HttpOnly and SameSite=Lax. The `prod` profile makes it Secure and adds HSTS on HTTPS responses. Local development uses `http://localhost:8080` with the default profile and `SESSION_COOKIE_SECURE=false`. All API writes, including authentication, reset, multipart upload, and consented analytics collection, require a session-bound CSRF token from `GET /api/account/csrf`. Keep the session cookie and send the returned token in the named header.
 
+The browser also sends an `X-Atlas-Tab` header from that tab's session storage. Spring
+uses the cookie and tab key together to find its sign-in. Refreshing preserves the
+tab's account, and signing out clears that tab's authentication.
+
 | Access | API surface |
 | --- | --- |
 | Public | Read-only city catalogue, public business news, search, and analytics collection settings. Registration, sign-in, reset request/confirmation, and consented visit intake accept guest requests with CSRF. |
@@ -102,7 +106,49 @@ The migrations preserve existing user data and remove tagged synthetic visits an
 - **UC10** starts from **Account → Sign in → Forgot password?**. The request endpoint returns the same 202 receipt for known and unknown addresses. The confirmation endpoint accepts a new password of 12–128 characters and a one-time reset token. V13 adds reset records to the existing token table. Each token expires after 30 minutes, and the database stores its SHA-256 hash. A successful reset invalidates outstanding reset links and existing sessions. The PostgreSQL tests use a private, in-memory delivery adapter. Enable the SendGrid adapter below to send reset links from the running application.
 - **UC21** is under **Administration → People → Student Records**. Search the loaded records by student ID, institution, or CV ID. Add a record with a student ID and an existing primary CV ID. Edits may change the student ID, institution, and CV associations. An unrelated edit preserves both CV associations. Deletion returns a conflict for a record linked to a user account. The portal requires an administrator account provisioned through the database or by another administrator.
 
-### SendGrid password reset email
+### Job ownership and application review
+
+The existing PostgreSQL `users_roles` table stores Employer (ordinal 4) and Super
+Admin (ordinal 5). Existing administrator accounts retain their existing permissions
+outside recruitment. A regular administrator can publish a new job by selecting a
+registered employer in **Administration → Job listings**.
+
+Employers use **Hiring** to review applications and **Job listings** to manage their
+listings. Each managed listing has a **View applicants** shortcut. Applicants continue
+to use **Account → Applications**.
+Closing a job stops new submissions and keeps current applications available for review.
+A super administrator can manage any listing or application, reassign job ownership,
+and grant Employer through **Administration → Users**. A super administrator can select
+a company when granting Employer access. Jobs assigned to a company-linked employer
+use that company automatically. Status changes use the existing
+audit history. Existing listings remain unassigned after migration and can be assigned
+by a super administrator.
+
+Provision the first super administrator through a trusted PostgreSQL operator after
+migration V14. Replace the example email with the registered account you intend to
+promote.
+
+```sql
+INSERT INTO users_roles (users_id, roles)
+SELECT u.id, 5
+FROM userses u
+WHERE u.username = 'operator@example.com'
+  AND u.password_hash IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM users_roles r WHERE r.users_id = u.id AND r.roles = 5
+  );
+```
+
+### Password reset email
+
+To use Gmail SMTP, activate the `gmail` Spring profile. Set `GMAIL_SMTP_USERNAME` and
+`MAIL_FROM` to the same Gmail address. Set `GMAIL_SMTP_APP_PASSWORD` in your shell or secret
+store to a Google app password with the formatting spaces removed. The Gmail profile uses
+`smtp.gmail.com:587` with required STARTTLS. Set `PASSWORD_RESET_EMAIL_ENABLED=true` and
+`APP_PUBLIC_ORIGIN=http://localhost:8080` for local testing, then restart Spring Boot.
+For HTTPS deployment, activate both `prod,gmail` and set the public HTTPS origin.
+
+#### SendGrid (default SMTP settings)
 
 Set these variables in the application environment or deployment secret store, then restart Spring Boot.
 

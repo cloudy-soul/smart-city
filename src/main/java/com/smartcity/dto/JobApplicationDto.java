@@ -15,5 +15,7 @@ public record JobApplicationDto(
         @Positive Long userId,
         @Size(max = 2000) String coverNote,
         ApplicationStatus status,
-        boolean sampleSubmission) {
+        boolean sampleSubmission,
+        @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+        String applicantName) {
 }

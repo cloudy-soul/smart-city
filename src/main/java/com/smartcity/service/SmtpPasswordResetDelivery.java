@@ -5,12 +5,12 @@ import java.net.URI;
 import java.util.concurrent.Executor;
 import org.slf4j.LoggerFactory;
 
-public final class SendGridPasswordResetDelivery implements PasswordResetDelivery {
+public final class SmtpPasswordResetDelivery implements PasswordResetDelivery {
     private final PasswordResetMailer mailer;
     private final Executor executor;
     private final URI accountPage;
 
-    public SendGridPasswordResetDelivery(PasswordResetMailer mailer, Executor executor, URI publicOrigin) {
+    public SmtpPasswordResetDelivery(PasswordResetMailer mailer, Executor executor, URI publicOrigin) {
         this.mailer = mailer;
         this.executor = executor;
         this.accountPage = publicOrigin.resolve("/account.html");
@@ -25,7 +25,7 @@ public final class SendGridPasswordResetDelivery implements PasswordResetDeliver
         try {
             mailer.send(email, accountPage + "?tab=reset", token);
         } catch (MessagingException | RuntimeException ex) {
-            LoggerFactory.getLogger(SendGridPasswordResetDelivery.class).warn("Password reset email delivery failed.");
+            LoggerFactory.getLogger(SmtpPasswordResetDelivery.class).warn("Password reset email delivery failed.");
         }
     }
 }

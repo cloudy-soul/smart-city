@@ -41,12 +41,12 @@ public class BookingService {
 
     @Transactional(readOnly = true)
     public List<BookingDto> findAll() {
-        return repository.findAll().stream().map(this::toDto).toList();
+        return repository.findAll().stream().map(booking -> toDto(booking, true)).toList();
     }
 
     @Transactional(readOnly = true)
     public BookingDto findById(Long id) {
-        return toDto(load(id));
+        return toDto(load(id), true);
     }
 
     public BookingDto create(BookingDto dto) {
@@ -157,11 +157,18 @@ public class BookingService {
     }
 
     private BookingDto toDto(Booking e) {
+        return toDto(e, false);
+    }
+
+    private BookingDto toDto(Booking e, boolean includeBooker) {
+        Users booker = e.getUser();
         return new BookingDto(e.getId(),
                 e.getBookingDate(),
                 e.getVenue() == null ? null : e.getVenue().getId(),
                 e.getEvent() == null ? null : e.getEvent().getId(),
-                e.getUser() == null ? null : e.getUser().getId(),
-                e.getQuantity(), e.getUnitPrice(), e.getStatus());
+                booker == null ? null : booker.getId(),
+                e.getQuantity(), e.getUnitPrice(), e.getStatus(),
+                includeBooker && booker != null ? (booker.getFirstname() + " " + booker.getLastname()).strip() : null,
+                includeBooker && booker != null ? booker.getEmail() : null);
     }
 }

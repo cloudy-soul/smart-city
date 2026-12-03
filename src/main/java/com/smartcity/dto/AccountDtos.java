@@ -15,7 +15,7 @@ public final class AccountDtos {
                                @NotBlank @Size(min = 12, max = 128) String password, boolean student) {}
     public record Profile(String name, String email, boolean student, boolean admin,
                           String phone, String country, String city, String region, String address,
-                          String nationality, LocalDate birthday, String zipcode) {}
+                          String nationality, LocalDate birthday, String zipcode, boolean employer, boolean superAdmin) {}
     public record ProfileEdit(@NotBlank @Size(max = 120) String name, @NotBlank @Email @Size(max = 255) String email,
                               boolean student, @Size(max = 255) String phone, @Size(max = 255) String country,
                               @Size(max = 255) String city, @Size(max = 255) String region,

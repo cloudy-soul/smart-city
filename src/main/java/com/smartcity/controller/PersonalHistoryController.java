@@ -82,6 +82,7 @@ public class PersonalHistoryController {
         return jdbc.query("""
                 select * from audit_history
                 where id < ?
+                  and (? or resource <> 'job_applications')
                   and (? = '' or operation = ?)
                   and (? = '' or strpos(lower(concat_ws(' ', resource, record_key, operation, workflow_actor,
                     database_actor, recorded_at, changed_fields::text)), lower(?)) > 0)
@@ -97,6 +98,7 @@ public class PersonalHistoryController {
             } finally {
                 fields.free();
             }
-        }, before, operation, operation, query, query, limit, offset);
+        }, before, resident.requireAdmin().hasRole(com.smartcity.enums.Role.ROLE_SUPER_ADMIN),
+                operation, operation, query, query, limit, offset);
     }
 }
